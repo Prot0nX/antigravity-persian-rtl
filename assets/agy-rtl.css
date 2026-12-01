@@ -323,6 +323,12 @@ html:not([data-agy-rtl-enabled="0"]) [data-agy-fa="1"] [data-slot-out] {
   z-index: 2147483630;
 }
 
+/* Hide any legacy isolated-world V2 toolbar/popover while V3 plugin is active (prevents duplicates without MutationObserver ping-pong) */
+html[data-agy-rtl-v3="1"] #agy-rtl-toolbar-host:not([data-agy-v3="1"]),
+html[data-agy-rtl-v3="1"] #agy-rtl-popover:not([data-agy-v3="1"]) {
+  display: none !important;
+}
+
 .agy-tb-trigger {
   all: unset;
   box-sizing: border-box;

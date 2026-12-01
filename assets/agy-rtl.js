@@ -721,12 +721,20 @@
     if (typeof document.createElement !== 'function' || !document.body) return;
     if (toolbarHost && popoverEl) return;
 
-    // Clean up any stale toolbar/popover left behind by an isolated-world legacy preload
+    // Clean up only stale V3 toolbar hosts/popovers; leave any legacy isolated-world toolbar attached so V2's observer stays quiet while CSS hides it
     if (document.querySelectorAll) {
       var stale = document.querySelectorAll('#agy-rtl-toolbar-host, #agy-rtl-popover');
       for (var si = 0; si < stale.length; si++) {
-        if (stale[si] && stale[si].parentElement && stale[si].parentElement.removeChild) {
-          stale[si].parentElement.removeChild(stale[si]);
+        var staleNode = stale[si];
+        if (!staleNode) continue;
+        if (staleNode.id === 'agy-rtl-toolbar-host' && staleNode.getAttribute && staleNode.getAttribute('data-agy-v3') !== '1') {
+          continue;
+        }
+        if (staleNode.id === 'agy-rtl-popover' && staleNode.getAttribute && staleNode.getAttribute('data-agy-v3') !== '1') {
+          continue;
+        }
+        if (staleNode.parentElement && staleNode.parentElement.removeChild) {
+          staleNode.parentElement.removeChild(staleNode);
         }
       }
     }
@@ -747,7 +755,7 @@
       createSlidersIcon()
     ]);
 
-    toolbarHost = dom('div', { id: 'agy-rtl-toolbar-host' }, [triggerBtn]);
+    toolbarHost = dom('div', { id: 'agy-rtl-toolbar-host', 'data-agy-v3': '1' }, [triggerBtn]);
 
     // Header
     uiRefs.masterSwitch = createSwitch(prefs.enabled, function () {
@@ -937,6 +945,7 @@
 
     popoverEl = dom('div', {
       id: 'agy-rtl-popover',
+      'data-agy-v3': '1',
       hidden: 'hidden',
       onClick: function (e) {
         e.stopPropagation();
@@ -1066,7 +1075,11 @@
     var slot = findHeaderSlot();
     if (slot && slot.parent) {
       toolbarHost.className = '';
-      if (toolbarHost.parentElement !== slot.parent || toolbarHost.nextSibling !== slot.before) {
+      var curNext = toolbarHost.nextSibling;
+      while (curNext && curNext.id === 'agy-rtl-toolbar-host' && curNext !== toolbarHost) {
+        curNext = curNext.nextSibling;
+      }
+      if (toolbarHost.parentElement !== slot.parent || curNext !== slot.before) {
         try {
           slot.parent.insertBefore(toolbarHost, slot.before || null);
         } catch (_) {}
@@ -1145,6 +1158,7 @@
 
     if (document.documentElement) {
       removeAttr(document.documentElement, 'data-agy-rtl-booted');
+      removeAttr(document.documentElement, 'data-agy-rtl-v3');
       removeAttr(document.documentElement, 'data-agy-rtl-enabled');
       removeAttr(document.documentElement, 'data-agy-rtl-mode');
       removeAttr(document.documentElement, 'data-agy-fa-digits');
@@ -1186,6 +1200,7 @@
     if (!isAllowedSurface) return;
 
     document.documentElement.setAttribute('data-agy-rtl-booted', RUNTIME_HASH);
+    document.documentElement.setAttribute('data-agy-rtl-v3', '1');
     applyPrefsToRoot();
     ensureToolbarMounted();
 

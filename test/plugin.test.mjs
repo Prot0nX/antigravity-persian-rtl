@@ -91,6 +91,10 @@ test('CDP injection boots RTL + toolbar + /plan chip, hot-reloads cleanly, and d
   const css = readFileSync(join(repoRoot, 'assets', 'agy-rtl.css'), 'utf8');
   const js = readFileSync(join(repoRoot, 'assets', 'agy-rtl.js'), 'utf8');
   assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML/.test(js), 'Trusted Types safety: zero innerHTML in agy-rtl.js');
+  assert.ok(
+    css.includes('html[data-agy-rtl-v3="1"] #agy-rtl-toolbar-host:not([data-agy-v3="1"])'),
+    'CSS must hide legacy isolated-world toolbar without fighting its MutationObserver'
+  );
 
   const store = {};
   class FakeNode {
@@ -281,16 +285,30 @@ test('CDP injection boots RTL + toolbar + /plan chip, hot-reloads cleanly, and d
   vm.createContext(sandbox);
 
   const s1 = buildInjectionScript({ version: '3.0.0', css, js, hash: 'hash-1', prefs: DEFAULT_SETTINGS });
-  // Simulate legacy isolated-world preload leaving data-agy-rtl-booted="1" and a stale toolbar on DOM
+  // Simulate legacy isolated-world preload leaving data-agy-rtl-booted="1" and a legacy toolbar directly inside headerRight
   html.setAttribute('data-agy-rtl-booted', '1');
-  body.appendChild(el('div', { id: 'agy-rtl-toolbar-host' }, 'stale'));
+  const legacyHost = el('div', { id: 'agy-rtl-toolbar-host' }, 'stale');
+  headerRight.insertBefore(legacyHost, headerRight.children[0]);
+
+  const v3Hosts = () => html.querySelectorAll('#agy-rtl-toolbar-host').filter(n => n.getAttribute('data-agy-v3') === '1');
 
   assert.equal(vm.runInContext(s1, sandbox), 'injected');
   assert.ok(sandbox.__agyPersianRtl, 'V3 must register __agyPersianRtl even when legacy data-agy-rtl-booted="1" is present');
+  assert.equal(html.getAttribute('data-agy-rtl-v3'), '1');
   assert.ok(head.querySelector('#agy-persian-rtl-style'));
   assert.equal(slashBubble.getAttribute('dir'), 'rtl');
-  assert.equal(html.querySelectorAll('#agy-rtl-toolbar-host').length, 1);
-  assert.equal(headerRight.children[0].id, 'agy-rtl-toolbar-host');
+  const actionRow = headerRight.children[2];
+  assert.equal(v3Hosts().length, 1);
+  assert.equal(legacyHost.parentElement, headerRight, 'Legacy host must remain attached (hidden via CSS) so V2 observer stays quiet');
+  assert.equal(headerRight.children[1].getAttribute('data-agy-v3'), '1');
+
+  // Verify rescan works cleanly without churn when legacy host sits before OR after V3 host
+  headerRight.insertBefore(legacyHost, actionRow);
+  const orderBeforeRescan = headerRight.children.slice();
+  assert.equal(orderBeforeRescan[0].getAttribute('data-agy-v3'), '1');
+  sandbox.__agyPersianRtl.rescan();
+  assert.deepEqual(headerRight.children, orderBeforeRescan);
+  assert.equal(v3Hosts().length, 1);
 
   // Verify live applyPrefs mutates DOM attributes & CSS variables immediately
   sandbox.__agyPersianRtl.applyPrefs({ enabled: false });
@@ -305,19 +323,20 @@ test('CDP injection boots RTL + toolbar + /plan chip, hot-reloads cleanly, and d
   // Re-inject same hash -> syncs prefs without duplicating toolbar
   const s2 = buildInjectionScript({ version: '3.0.0', css, js, hash: 'hash-1', prefs: { ...DEFAULT_SETTINGS, fontScale: 115 } });
   assert.equal(vm.runInContext(s2, sandbox), 'synced');
-  assert.equal(html.querySelectorAll('#agy-rtl-toolbar-host').length, 1);
+  assert.equal(v3Hosts().length, 1);
   assert.equal(sandbox.__agyPersianRtl.getPrefs().fontScale, 115);
 
   // New hash hot-reload -> disposes old and boots new
   const s3 = buildInjectionScript({ version: '3.0.1', css, js, hash: 'hash-2', prefs: { ...DEFAULT_SETTINGS, fontScale: 120 } });
   assert.equal(vm.runInContext(s3, sandbox), 'injected');
   assert.equal(sandbox.__agyPersianRtl.hash, 'hash-2');
-  assert.equal(html.querySelectorAll('#agy-rtl-toolbar-host').length, 1);
+  assert.equal(v3Hosts().length, 1);
 
   // Dispose removes injected DOM and attributes cleanly
   assert.equal(vm.runInContext(buildDisposeScript(), sandbox), 'disposed');
   assert.equal(head.querySelector('#agy-persian-rtl-style'), null);
-  assert.equal(html.querySelector('#agy-rtl-toolbar-host'), null);
+  assert.equal(html.getAttribute('data-agy-rtl-v3'), null);
+  assert.equal(v3Hosts().length, 0);
   assert.equal(slashBubble.getAttribute('data-agy-fa'), null);
 });
 
