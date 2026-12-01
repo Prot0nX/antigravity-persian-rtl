@@ -1,0 +1,19 @@
+{
+  "name": "antigravity-persian-rtl",
+  "version": "3.0.0",
+  "description": "Native Antigravity Plugin & Sidecar for Persian RTL layout and Vazirmatn font (update-proof, zero app.asar patching).",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "install:plugin": "node scripts/install.mjs",
+    "uninstall:plugin": "node scripts/uninstall.mjs",
+    "test": "node --test test/plugin.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Prot0nX/antigravity-persian-rtl"
+  }
+}

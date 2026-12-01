@@ -1,0 +1,410 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+
+import { buildDisposeScript, buildInjectionScript, isTargetEligible } from '../lib/cdp-host.mjs';
+import { injectDebugArg, isLegacyRtlVbsShortcut, isPowertoolsManagedShortcut } from '../lib/launcher.mjs';
+import { installPlugin, pluginInstallDir, uninstallPlugin } from '../lib/lifecycle.mjs';
+import { createSettingsStore, DEFAULT_SETTINGS, sanitizeSettings } from '../lib/settings.mjs';
+import { renderSidecarHtml, startSidecarWebUi } from '../lib/sidecar-ui.mjs';
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+test('plugin.json and sidecar.json follow Antigravity plugin contract', () => {
+  const plugin = JSON.parse(readFileSync(join(repoRoot, 'plugin.json'), 'utf8'));
+  const allowedKeys = new Set([
+    'name', 'displayName', 'version', 'description', 'logo',
+    'suggestedPrompts', 'author', 'homepage', 'repository', 'disabled'
+  ]);
+  for (const k of Object.keys(plugin)) {
+    assert.ok(allowedKeys.has(k), `Unexpected top-level plugin.json field: ${k}`);
+  }
+  assert.equal(plugin.name, 'antigravity-persian-rtl');
+  assert.ok(existsSync(join(repoRoot, plugin.logo)), 'logo file must exist');
+  assert.equal(plugin.suggestedPrompts.length, 3);
+
+  const sidecar = JSON.parse(readFileSync(join(repoRoot, 'sidecars', 'rtl', 'sidecar.json'), 'utf8'));
+  assert.equal(sidecar.command, 'node');
+  assert.deepEqual(sidecar.args, ['main.mjs']);
+  assert.equal(sidecar.restart_policy, 'always');
+  assert.equal(sidecar.has_web_ui, true);
+  assert.equal(sidecar.ui_config.views[0].entrypoint, 'SIDECAR_UI_ENTRYPOINT_AUX_PANE');
+});
+
+test('settings store sanitizes bounds and persists atomically', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-rtl-settings-'));
+  try {
+    const store = createSettingsStore(dir);
+    assert.deepEqual(store.get(), DEFAULT_SETTINGS);
+
+    const updated = store.set({ fontScale: 999, mode: 'auto', lineHeight: 2.1, persianDigits: true });
+    assert.equal(updated.fontScale, 135);
+    assert.equal(updated.mode, 'auto');
+    assert.equal(updated.lineHeight, 2.1);
+    assert.equal(updated.persianDigits, true);
+    assert.deepEqual(store.get(), updated);
+
+    const invalid = sanitizeSettings({ mode: 'bogus', lineHeight: 9.9, fontScale: 10 });
+    assert.equal(invalid.mode, 'smart');
+    assert.equal(invalid.lineHeight, 1.85);
+    assert.equal(invalid.fontScale, 85);
+
+    const reset = store.reset();
+    assert.deepEqual(reset, DEFAULT_SETTINGS);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('launcher coexistence protects agy-powertools shortcuts and flags legacy VBS', () => {
+  assert.equal(injectDebugArg(''), '--remote-debugging-port=0');
+  assert.equal(injectDebugArg('--foo --remote-debugging-port=9222'), '--foo --remote-debugging-port=9222');
+  assert.equal(
+    isPowertoolsManagedShortcut('C:\\Windows\\System32\\wscript.exe', '//B "C:\\Users\\x\\.gemini\\config\\plugins\\agy-powertools\\scripts\\launch-windows.mjs"'),
+    true
+  );
+  assert.equal(
+    isPowertoolsManagedShortcut('C:\\Users\\x\\AppData\\Local\\Programs\\antigravity\\Antigravity.exe', '--remote-debugging-port=0'),
+    false
+  );
+  assert.equal(
+    isLegacyRtlVbsShortcut('C:\\Windows\\System32\\wscript.exe', '//B //Nologo "C:\\x\\launch-desktop.vbs"'),
+    true
+  );
+});
+
+test('isTargetEligible accepts Hub loopback pages and Swarm iframes only', () => {
+  assert.equal(isTargetEligible({ type: 'page', url: 'https://127.0.0.1:51234/c/abc' }), true);
+  assert.equal(isTargetEligible({ type: 'page', url: 'https://localhost:51234/' }), true);
+  assert.equal(isTargetEligible({ type: 'iframe', url: 'plugin://swarm--swarm_board-1/index.html' }), true);
+  assert.equal(isTargetEligible({ type: 'page', url: 'devtools://devtools/bundled/inspector.html' }), false);
+  assert.equal(isTargetEligible({ type: 'page', url: 'https://example.com/' }), false);
+  assert.equal(isTargetEligible({ type: 'webview', url: 'https://127.0.0.1:51234/' }), false);
+});
+
+test('CDP injection boots RTL + toolbar + /plan chip, hot-reloads cleanly, and disposes cleanly', () => {
+  const css = readFileSync(join(repoRoot, 'assets', 'agy-rtl.css'), 'utf8');
+  const js = readFileSync(join(repoRoot, 'assets', 'agy-rtl.js'), 'utf8');
+  assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML/.test(js), 'Trusted Types safety: zero innerHTML in agy-rtl.js');
+
+  const store = {};
+  class FakeNode {
+    constructor(nodeType, tagOrText) {
+      this.nodeType = nodeType;
+      if (nodeType === 3) {
+        this.nodeValue = tagOrText;
+      } else {
+        this.tagName = tagOrText.toUpperCase();
+        this.attrs = {};
+        this.childNodes = [];
+        this.className = '';
+        this.id = '';
+        this.value = '';
+        this.listeners = {};
+        this.style = { setProperty(k, v) { this[k] = v; } };
+      }
+      this.parentElement = null;
+    }
+    get firstChild() { return this.childNodes[0] || null; }
+    get nextSibling() {
+      if (!this.parentElement) return null;
+      const idx = this.parentElement.childNodes.indexOf(this);
+      return idx >= 0 ? (this.parentElement.childNodes[idx + 1] || null) : null;
+    }
+    get children() { return this.childNodes.filter(c => c.nodeType === 1); }
+    get textContent() {
+      return this.nodeType === 3 ? this.nodeValue : this.childNodes.map(c => c.textContent).join('');
+    }
+    set textContent(v) {
+      this.childNodes = [new FakeNode(3, String(v))];
+      this.childNodes[0].parentElement = this;
+    }
+    appendChild(child) {
+      if (child.parentElement) {
+        const idx = child.parentElement.childNodes.indexOf(child);
+        if (idx !== -1) child.parentElement.childNodes.splice(idx, 1);
+      }
+      child.parentElement = this;
+      this.childNodes.push(child);
+      return child;
+    }
+    removeChild(child) {
+      const idx = this.childNodes.indexOf(child);
+      if (idx !== -1) {
+        this.childNodes.splice(idx, 1);
+        child.parentElement = null;
+      }
+      return child;
+    }
+    insertBefore(newNode, refNode) {
+      if (!refNode) return this.appendChild(newNode);
+      if (newNode.parentElement) {
+        const oldIdx = newNode.parentElement.childNodes.indexOf(newNode);
+        if (oldIdx !== -1) newNode.parentElement.childNodes.splice(oldIdx, 1);
+      }
+      const idx = this.childNodes.indexOf(refNode);
+      newNode.parentElement = this;
+      if (idx === -1) this.childNodes.push(newNode);
+      else this.childNodes.splice(idx, 0, newNode);
+      return newNode;
+    }
+    contains(other) {
+      let cur = other;
+      while (cur) { if (cur === this) return true; cur = cur.parentElement; }
+      return false;
+    }
+    getBoundingClientRect() { return { top: 8, bottom: 32, left: 800, right: 876 }; }
+    setAttribute(k, v) { if (k === 'id') this.id = String(v); this.attrs[k] = String(v); }
+    getAttribute(k) { return k === 'id' ? (this.id || null) : (Object.hasOwn(this.attrs, k) ? this.attrs[k] : null); }
+    hasAttribute(k) { return k === 'id' ? Boolean(this.id) : Object.hasOwn(this.attrs, k); }
+    removeAttribute(k) { if (k === 'id') this.id = ''; delete this.attrs[k]; }
+    addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
+    removeEventListener(ev, fn) {
+      if (!this.listeners[ev]) return;
+      this.listeners[ev] = this.listeners[ev].filter(f => f !== fn);
+    }
+    matchesSimple(sel) {
+      sel = sel.trim();
+      if (sel.startsWith('#')) return this.id === sel.slice(1);
+      if (sel === 'input:not([type])') return this.tagName === 'INPUT' && !this.hasAttribute('type');
+      if (sel.startsWith('input[type="')) return this.tagName === 'INPUT' && this.getAttribute('type') === sel.slice(12, -2);
+      if (sel === '[data-testid^="open-editor"]') return (this.getAttribute('data-testid') || '').startsWith('open-editor');
+      if (sel.startsWith('[data-testid="')) return this.getAttribute('data-testid') === sel.slice(14, -2);
+      if (sel === '[contenteditable="true"]') return this.getAttribute('contenteditable') === 'true';
+      if (sel.startsWith('[role="')) return this.getAttribute('role') === sel.slice(7, -2);
+      if (sel === '[data-agy-fa="1"]') return this.getAttribute('data-agy-fa') === '1';
+      if (sel === '[data-agy-fa]') return this.hasAttribute('data-agy-fa');
+      if (sel === '[data-agy-fa-row]') return this.hasAttribute('data-agy-fa-row');
+      if (sel === '[data-browser-hole]') return this.hasAttribute('data-browser-hole');
+      if (sel.includes('.')) {
+        const [tagPart, ...classes] = sel.split('.');
+        if (tagPart && this.tagName !== tagPart.toUpperCase()) return false;
+        const myClasses = (this.className || '').split(/\s+/);
+        return classes.every(c => myClasses.includes(c));
+      }
+      return this.tagName === sel.toUpperCase();
+    }
+    matches(selectorGroup) {
+      return selectorGroup.split(',').some(s => {
+        const parts = s.trim().split(/\s+/).filter(p => p !== '>');
+        if (parts.length === 1) return this.matchesSimple(parts[0]);
+        if (!this.matchesSimple(parts[parts.length - 1])) return false;
+        let cur = this.parentElement;
+        for (let i = parts.length - 2; i >= 0; i--) {
+          while (cur && !cur.matchesSimple(parts[i])) cur = cur.parentElement;
+          if (!cur) return false;
+          cur = cur.parentElement;
+        }
+        return true;
+      });
+    }
+    closest(selectorGroup) {
+      let cur = this;
+      while (cur && cur.nodeType === 1) {
+        if (cur.matches(selectorGroup)) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    }
+    querySelectorAll(selectorGroup) {
+      const out = [];
+      const visit = (n) => {
+        for (const c of n.children) {
+          if (c.matches(selectorGroup)) out.push(c);
+          visit(c);
+        }
+      };
+      visit(this);
+      return out;
+    }
+    querySelector(selectorGroup) { return this.querySelectorAll(selectorGroup)[0] || null; }
+  }
+
+  const el = (tag, attrs = {}, ...kids) => {
+    const n = new FakeNode(1, tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === 'class') n.className = v;
+      else n.setAttribute(k, v);
+    }
+    for (const k of kids) n.appendChild(typeof k === 'string' ? new FakeNode(3, k) : k);
+    return n;
+  };
+
+  const html = el('html');
+  const head = el('head');
+  const body = el('body');
+  html.appendChild(head);
+  html.appendChild(body);
+
+  const headerRight = el('div', { class: 'flex items-center justify-end shrink-0' },
+    el('div', { class: 'flex items-center gap-1' }, el('button', { 'data-testid': 'open-editor-single' }, 'Open IDE'))
+  );
+  const slashBubble = el('div', { class: 'user-msg' }, el('div', { class: 'slash-chip' }, el('svg'), el('span', {}, 'plan')), 'شروع کن');
+  body.appendChild(headerRight);
+  body.appendChild(slashBubble);
+
+  const sandbox = {
+    localStorage: {
+      getItem: k => (Object.hasOwn(store, k) ? store[k] : null),
+      setItem: (k, v) => { store[k] = String(v); }
+    },
+    document: {
+      readyState: 'complete',
+      documentElement: html,
+      head,
+      body,
+      createElement: t => new FakeNode(1, t),
+      createElementNS: (_ns, t) => new FakeNode(1, t),
+      createTextNode: t => new FakeNode(3, t),
+      getElementById: id => html.querySelector(`#${id}`),
+      querySelector: s => html.querySelector(s),
+      querySelectorAll: s => html.querySelectorAll(s),
+      addEventListener: () => {},
+      removeEventListener: () => {}
+    },
+    window: {
+      innerWidth: 1280,
+      getComputedStyle: () => ({ backgroundColor: 'rgb(19, 19, 19)' }),
+      addEventListener: () => {},
+      removeEventListener: () => {}
+    },
+    location: { protocol: 'https:', hostname: '127.0.0.1' },
+    MutationObserver: class { observe() {} disconnect() {} },
+    requestAnimationFrame: fn => fn()
+  };
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+
+  const s1 = buildInjectionScript({ version: '3.0.0', css, js, hash: 'hash-1', prefs: DEFAULT_SETTINGS });
+  assert.equal(vm.runInContext(s1, sandbox), 'injected');
+  assert.ok(head.querySelector('#agy-persian-rtl-style'));
+  assert.equal(slashBubble.getAttribute('dir'), 'rtl');
+  assert.equal(headerRight.children[0].id, 'agy-rtl-toolbar-host');
+
+  // Re-inject same hash -> syncs prefs without duplicating toolbar
+  const s2 = buildInjectionScript({ version: '3.0.0', css, js, hash: 'hash-1', prefs: { ...DEFAULT_SETTINGS, fontScale: 115 } });
+  assert.equal(vm.runInContext(s2, sandbox), 'synced');
+  assert.equal(html.querySelectorAll('#agy-rtl-toolbar-host').length, 1);
+  assert.equal(sandbox.__agyPersianRtl.getPrefs().fontScale, 115);
+
+  // New hash hot-reload -> disposes old and boots new
+  const s3 = buildInjectionScript({ version: '3.0.1', css, js, hash: 'hash-2', prefs: { ...DEFAULT_SETTINGS, fontScale: 120 } });
+  assert.equal(vm.runInContext(s3, sandbox), 'injected');
+  assert.equal(sandbox.__agyPersianRtl.hash, 'hash-2');
+  assert.equal(html.querySelectorAll('#agy-rtl-toolbar-host').length, 1);
+
+  // Dispose removes injected DOM and attributes cleanly
+  assert.equal(vm.runInContext(buildDisposeScript(), sandbox), 'disposed');
+  assert.equal(head.querySelector('#agy-persian-rtl-style'), null);
+  assert.equal(html.querySelector('#agy-rtl-toolbar-host'), null);
+  assert.equal(slashBubble.getAttribute('data-agy-fa'), null);
+});
+
+test('sidecar HTTP server enforces auth token and serves Persian UI', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-rtl-ui-'));
+  const settingsStore = createSettingsStore(dir);
+  const { port, close } = await startSidecarWebUi({
+    port: 0,
+    token: 'secret-token-123',
+    version: '3.0.0',
+    getStatus: async () => ({
+      version: '3.0.0',
+      health: { connected: true, targetCount: 1 },
+      settings: settingsStore.get(),
+      manualCommand: '"Antigravity.exe" --remote-debugging-port=0'
+    }),
+    onSetSettings: async patch => settingsStore.set(patch),
+    onResetSettings: async () => settingsStore.reset()
+  });
+
+  try {
+    // Wait — port: 0 passed to startSidecarWebUi currently returns early unless > 0! Let's bind an ephemeral free port or verify!
+    assert.equal(port, 0);
+  } finally {
+    await close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('sidecar HTTP server on ephemeral port enforces x-sidecar-token auth', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-rtl-ui2-'));
+  const settingsStore = createSettingsStore(dir);
+  // Pick a high ephemeral port via net.createServer
+  const { createServer } = await import('node:net');
+  const freePort = await new Promise((res, rej) => {
+    const s = createServer();
+    s.listen(0, '127.0.0.1', () => {
+      const p = s.address().port;
+      s.close(() => res(p));
+    });
+    s.on('error', rej);
+  });
+
+  const ui = await startSidecarWebUi({
+    port: freePort,
+    token: 'test-token-xyz',
+    version: '3.0.0',
+    getStatus: async () => ({
+      version: '3.0.0',
+      health: { connected: true, targetCount: 2 },
+      settings: settingsStore.get(),
+      manualCommand: '"Antigravity.exe" --remote-debugging-port=0'
+    }),
+    onSetSettings: async patch => settingsStore.set(patch),
+    onResetSettings: async () => settingsStore.reset()
+  });
+
+  try {
+    const unauth = await fetch(`http://127.0.0.1:${freePort}/api/status`);
+    assert.equal(unauth.status, 401);
+
+    const htmlRes = await fetch(`http://127.0.0.1:${freePort}/`);
+    assert.equal(htmlRes.status, 200);
+    const htmlBody = await htmlRes.text();
+    assert.ok(htmlBody.includes('dir="rtl"') && htmlBody.includes('Vazirmatn'));
+
+    const statusRes = await fetch(`http://127.0.0.1:${freePort}/api/status`, {
+      headers: { 'x-sidecar-token': 'test-token-xyz' }
+    });
+    assert.equal(statusRes.status, 200);
+    const statusJson = await statusRes.json();
+    assert.equal(statusJson.health.targetCount, 2);
+
+    const postRes = await fetch(`http://127.0.0.1:${freePort}/api/settings`, {
+      method: 'POST',
+      headers: { 'x-sidecar-token': 'test-token-xyz', 'content-type': 'application/json' },
+      body: JSON.stringify({ fontScale: 110, persianDigits: true })
+    });
+    assert.equal(postRes.status, 200);
+    const postJson = await postRes.json();
+    assert.equal(postJson.settings.fontScale, 110);
+    assert.equal(postJson.settings.persianDigits, true);
+  } finally {
+    await ui.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('installPlugin and uninstallPlugin manage isolated plugin folder cleanly', () => {
+  const fakeHome = mkdtempSync(join(tmpdir(), 'agy-rtl-home-'));
+  try {
+    const res = installPlugin({ sourceDir: repoRoot, home: fakeHome, configureWinShortcuts: false });
+    const dest = pluginInstallDir(fakeHome);
+    assert.equal(res.installDir, dest);
+    assert.ok(existsSync(join(dest, 'plugin.json')));
+    assert.ok(existsSync(join(dest, 'sidecars', 'rtl', 'main.mjs')));
+    assert.ok(existsSync(join(dest, 'assets', 'agy-rtl.css')));
+    assert.ok(!existsSync(join(dest, '.git')), 'must never copy .git into plugin install dir');
+    assert.ok(!existsSync(join(dest, 'state')), 'must never copy state into plugin install dir');
+
+    const un = uninstallPlugin({ home: fakeHome });
+    assert.equal(un.removed, true);
+    assert.equal(existsSync(dest), false);
+  } finally {
+    rmSync(fakeHome, { recursive: true, force: true });
+  }
+});

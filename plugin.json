@@ -1,0 +1,18 @@
+{
+  "name": "antigravity-persian-rtl",
+  "displayName": "Persian RTL & Vazirmatn",
+  "version": "3.0.0",
+  "description": "Standard Persian RTL layout, Vazirmatn typography, and live studio toolbar for Antigravity Desktop — runs as a native sidecar plugin and survives all client updates without patching app.asar.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "Prot0nX",
+    "url": "https://github.com/Prot0nX"
+  },
+  "homepage": "https://github.com/Prot0nX/antigravity-persian-rtl",
+  "repository": "https://github.com/Prot0nX/antigravity-persian-rtl",
+  "suggestedPrompts": [
+    "بررسی وضعیت فعال بودن پلاگین فارسی‌ساز و فونت وزیرمتن",
+    "تغییر تنظیمات فارسی‌ساز (اندازه متن، فاصله خطوط یا اعداد فارسی)",
+    "راه‌اندازی مجدد Antigravity با پورت دیباگ برای فعال‌سازی فارسی‌ساز"
+  ]
+}
