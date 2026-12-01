@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
@@ -7,10 +7,11 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
 import { buildDisposeScript, buildInjectionScript, isTargetEligible } from '../lib/cdp-host.mjs';
-import { injectDebugArg, isLegacyRtlVbsShortcut, isPowertoolsManagedShortcut } from '../lib/launcher.mjs';
+import { injectDebugArg, isLegacyRtlVbsShortcut, isPowertoolsManagedShortcut, readRelaunchStatus, scheduleRelaunchWithDebugPort } from '../lib/launcher.mjs';
 import { installPlugin, pluginInstallDir, uninstallPlugin } from '../lib/lifecycle.mjs';
 import { createSettingsStore, DEFAULT_SETTINGS, sanitizeSettings } from '../lib/settings.mjs';
 import { renderSidecarHtml, startSidecarWebUi } from '../lib/sidecar-ui.mjs';
+import { parseTasklistPids, runRelaunchJob } from '../scripts/relaunch-worker.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -402,6 +403,8 @@ test('sidecar HTTP server on ephemeral port enforces x-sidecar-token auth', asyn
     assert.equal(htmlRes.status, 200);
     const htmlBody = await htmlRes.text();
     assert.ok(htmlBody.includes('dir="rtl"') && htmlBody.includes('Vazirmatn'));
+    assert.ok(htmlBody.includes('id="relaunchFeedback"'));
+    assert.ok(htmlBody.includes('پاکسازی پچ قدیمی app.asar'));
     const inlineScripts = [...htmlBody.matchAll(/<script>([\s\S]*?)<\/script>/g)];
     assert.ok(inlineScripts.length > 0, 'sidecar HTML must include inline script');
     for (const m of inlineScripts) {
@@ -454,5 +457,130 @@ test('installPlugin and uninstallPlugin manage isolated plugin folder cleanly', 
     assert.equal(existsSync(dest), false);
   } finally {
     rmSync(fakeHome, { recursive: true, force: true });
+  }
+});
+
+test('relaunch-worker closes processes, restores app.asar.orig.bak, and relaunches with clean env', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-rtl-worker-'));
+  try {
+    const resDir = join(dir, 'resources');
+    mkdirSync(resDir, { recursive: true });
+    const asarPath = join(resDir, 'app.asar');
+    const asarBackupPath = join(resDir, 'app.asar.orig.bak');
+    const jobPath = join(dir, 'relaunch-job.json');
+    const statusPath = join(dir, 'relaunch-status.json');
+    const logPath = join(dir, 'relaunch.log');
+
+    writeFileSync(asarPath, 'PATCHED_V2', 'utf8');
+    writeFileSync(asarBackupPath, 'ORIGINAL_ASAR', 'utf8');
+    writeFileSync(jobPath, JSON.stringify({
+      nonce: 'nonce-1234',
+      exe: join(dir, 'Antigravity.exe'),
+      args: ['--remote-debugging-port=0'],
+      asarPath,
+      asarBackupPath,
+      statusPath,
+      logPath,
+      requestedAt: Date.now()
+    }), 'utf8');
+
+    assert.deepEqual(
+      parseTasklistPids('"Antigravity.exe","101","Console","1","50 K"\r\n"language_server.exe","202","Console","1","10 K"\r\n', /^language_server[\w.-]*\.exe$/i),
+      [202]
+    );
+
+    let appAlive = true;
+    let lsAlive = true;
+    const spawned = [];
+    const killedGraceful = [];
+    const killedForce = [];
+
+    const result = await runRelaunchJob(jobPath, {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', AGY_RTL_FROM_CMD: '1', ANTIGRAVITY_SIDECAR_UI_TOKEN: 'secret' },
+      settleMs: 0,
+      pollMs: 0,
+      gracefulTimeoutMs: 10,
+      forceTimeoutMs: 10,
+      retryDelayMs: 0,
+      verifyDelayMs: 0,
+      sleep: async () => {},
+      listPids: matcher => {
+        if (matcher.test('Antigravity.exe')) return appAlive ? [1001, 1002] : [];
+        if (matcher.test('language_server.exe')) return lsAlive ? [2001] : [];
+        return [];
+      },
+      gracefulKill: pids => { killedGraceful.push(...pids); },
+      forceKill: pids => {
+        killedForce.push(...pids);
+        if (pids.includes(1001)) appAlive = false;
+        if (pids.includes(2001)) lsAlive = false;
+      },
+      spawnProcess: (exe, args, opts) => {
+        spawned.push({ exe, args, opts });
+        return { pid: 5555, on() {}, unref() {} };
+      },
+      isPidAlive: pid => pid === 5555
+    });
+
+    assert.equal(result.ok, true);
+    assert.equal(result.restoredAsar, true);
+    assert.equal(readFileSync(asarPath, 'utf8'), 'ORIGINAL_ASAR');
+    assert.equal(existsSync(asarBackupPath), false);
+    assert.equal(existsSync(jobPath), false, 'relaunch-job.json must be cleaned up');
+    assert.ok(killedGraceful.includes(1001) && killedForce.includes(2001));
+
+    const status = JSON.parse(readFileSync(statusPath, 'utf8'));
+    assert.equal(status.nonce, 'nonce-1234');
+    assert.equal(status.stage, 'done');
+    assert.equal(status.ok, true);
+    assert.equal(status.restoredAsar, true);
+
+    assert.equal(spawned.length, 1);
+    assert.deepEqual(spawned[0].args, ['--remote-debugging-port=0']);
+    assert.equal(spawned[0].opts.env.ELECTRON_RUN_AS_NODE, undefined);
+    assert.equal(spawned[0].opts.env.AGY_RTL_FROM_CMD, undefined);
+    assert.equal(spawned[0].opts.env.ANTIGRAVITY_SIDECAR_UI_TOKEN, undefined);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('scheduleRelaunchWithDebugPort writes job+status and launches via explorer-cmd', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-rtl-sched-'));
+  try {
+    const localAppData = join(dir, 'LocalAppData');
+    const exeDir = join(localAppData, 'Programs', 'antigravity');
+    mkdirSync(exeDir, { recursive: true });
+    writeFileSync(join(exeDir, 'Antigravity.exe'), '', 'utf8');
+
+    const home = join(dir, 'Home');
+    const dataDir = join(home, '.gemini', 'antigravity', 'plugin_data', 'antigravity-persian-rtl');
+    const calls = [];
+
+    const res = scheduleRelaunchWithDebugPort({
+      pluginDir: repoRoot,
+      dataDir,
+      platform: 'win32',
+      env: { LOCALAPPDATA: localAppData, SystemRoot: 'C:\\Windows' },
+      home,
+      skipShortcuts: true,
+      spawnProcess: (cmd, args, opts) => {
+        calls.push({ cmd, args, opts });
+        return { pid: 999, on() {}, unref() {} };
+      }
+    });
+
+    assert.equal(res.scheduled, true);
+    assert.equal(res.launchMethod, 'explorer-cmd');
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].cmd.toLowerCase().endsWith('explorer.exe'));
+    assert.ok(calls[0].args[0].endsWith('relaunch-antigravity.cmd'));
+    assert.ok(existsSync(res.jobPath));
+
+    const status = readRelaunchStatus(dataDir);
+    assert.equal(status.nonce, res.nonce);
+    assert.equal(status.stage, 'scheduled');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

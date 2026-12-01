@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startCdpHost } from '../../lib/cdp-host.mjs';
-import { hasLegacyAsarBackup, manualLaunchCommand, scheduleRelaunchWithDebugPort } from '../../lib/launcher.mjs';
+import { hasLegacyAsarBackup, manualLaunchCommand, readRelaunchStatus, scheduleRelaunchWithDebugPort } from '../../lib/launcher.mjs';
 import { createSettingsStore, dataDirPath } from '../../lib/settings.mjs';
 import { startSidecarWebUi } from '../../lib/sidecar-ui.mjs';
 
@@ -10,7 +10,8 @@ const pluginDir = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const pkg = JSON.parse(readFileSync(join(pluginDir, 'package.json'), 'utf8'));
 const version = pkg.version || '3.0.0';
 
-const settingsStore = createSettingsStore(dataDirPath());
+const dataDir = dataDirPath();
+const settingsStore = createSettingsStore(dataDir);
 const cdpHost = startCdpHost({ pluginDir, settingsStore, version });
 
 const webUi = await startSidecarWebUi({
@@ -20,7 +21,8 @@ const webUi = await startSidecarWebUi({
     health: cdpHost.health(),
     settings: settingsStore.get(),
     manualCommand: manualLaunchCommand(),
-    legacyAsarPatched: hasLegacyAsarBackup()
+    legacyAsarPatched: hasLegacyAsarBackup(),
+    relaunchStatus: readRelaunchStatus(dataDir)
   }),
   onSetSettings: async (patch) => {
     const next = settingsStore.set(patch);
@@ -35,7 +37,7 @@ const webUi = await startSidecarWebUi({
   onRescan: async () => {
     await cdpHost.rescanAll();
   },
-  onRelaunch: async () => scheduleRelaunchWithDebugPort()
+  onRelaunch: async () => scheduleRelaunchWithDebugPort({ pluginDir, dataDir })
 }).catch(() => ({ port: 0, close: async () => {} }));
 
 let exiting = false;
