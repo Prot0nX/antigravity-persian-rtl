@@ -721,6 +721,16 @@
     if (typeof document.createElement !== 'function' || !document.body) return;
     if (toolbarHost && popoverEl) return;
 
+    // Clean up any stale toolbar/popover left behind by an isolated-world legacy preload
+    if (document.querySelectorAll) {
+      var stale = document.querySelectorAll('#agy-rtl-toolbar-host, #agy-rtl-popover');
+      for (var si = 0; si < stale.length; si++) {
+        if (stale[si] && stale[si].parentElement && stale[si].parentElement.removeChild) {
+          stale[si].parentElement.removeChild(stale[si]);
+        }
+      }
+    }
+
     triggerBtn = dom('button', {
       type: 'button',
       className: 'agy-tb-trigger',
@@ -1158,7 +1168,9 @@
 
   function boot() {
     if (!document.documentElement) return;
-    if (document.documentElement.hasAttribute('data-agy-rtl-booted')) return;
+    if (typeof globalThis !== 'undefined' && globalThis.__agyPersianRtl && globalThis.__agyPersianRtl.hash === RUNTIME_HASH) {
+      return;
+    }
 
     var proto = (typeof location !== 'undefined' && location && location.protocol) || '';
     var host = (typeof location !== 'undefined' && location && location.hostname) || '';
@@ -1173,7 +1185,7 @@
       host === '';
     if (!isAllowedSurface) return;
 
-    document.documentElement.setAttribute('data-agy-rtl-booted', '1');
+    document.documentElement.setAttribute('data-agy-rtl-booted', RUNTIME_HASH);
     applyPrefsToRoot();
     ensureToolbarMounted();
 

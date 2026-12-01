@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startCdpHost } from '../../lib/cdp-host.mjs';
-import { manualLaunchCommand, scheduleRelaunchWithDebugPort } from '../../lib/launcher.mjs';
+import { hasLegacyAsarBackup, manualLaunchCommand, scheduleRelaunchWithDebugPort } from '../../lib/launcher.mjs';
 import { createSettingsStore, dataDirPath } from '../../lib/settings.mjs';
 import { startSidecarWebUi } from '../../lib/sidecar-ui.mjs';
 
@@ -19,7 +19,8 @@ const webUi = await startSidecarWebUi({
     version,
     health: cdpHost.health(),
     settings: settingsStore.get(),
-    manualCommand: manualLaunchCommand()
+    manualCommand: manualLaunchCommand(),
+    legacyAsarPatched: hasLegacyAsarBackup()
   }),
   onSetSettings: async (patch) => {
     const next = settingsStore.set(patch);

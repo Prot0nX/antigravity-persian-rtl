@@ -77,10 +77,11 @@ test('launcher coexistence protects agy-powertools shortcuts and flags legacy VB
   );
 });
 
-test('isTargetEligible accepts Hub loopback pages and Swarm iframes only', () => {
+test('isTargetEligible accepts Hub HTTPS loopback pages and Swarm iframes only', () => {
   assert.equal(isTargetEligible({ type: 'page', url: 'https://127.0.0.1:51234/c/abc' }), true);
   assert.equal(isTargetEligible({ type: 'page', url: 'https://localhost:51234/' }), true);
   assert.equal(isTargetEligible({ type: 'iframe', url: 'plugin://swarm--swarm_board-1/index.html' }), true);
+  assert.equal(isTargetEligible({ type: 'page', url: 'http://127.0.0.1:41234/' }), false);
   assert.equal(isTargetEligible({ type: 'page', url: 'devtools://devtools/bundled/inspector.html' }), false);
   assert.equal(isTargetEligible({ type: 'page', url: 'https://example.com/' }), false);
   assert.equal(isTargetEligible({ type: 'webview', url: 'https://127.0.0.1:51234/' }), false);
@@ -280,10 +281,26 @@ test('CDP injection boots RTL + toolbar + /plan chip, hot-reloads cleanly, and d
   vm.createContext(sandbox);
 
   const s1 = buildInjectionScript({ version: '3.0.0', css, js, hash: 'hash-1', prefs: DEFAULT_SETTINGS });
+  // Simulate legacy isolated-world preload leaving data-agy-rtl-booted="1" and a stale toolbar on DOM
+  html.setAttribute('data-agy-rtl-booted', '1');
+  body.appendChild(el('div', { id: 'agy-rtl-toolbar-host' }, 'stale'));
+
   assert.equal(vm.runInContext(s1, sandbox), 'injected');
+  assert.ok(sandbox.__agyPersianRtl, 'V3 must register __agyPersianRtl even when legacy data-agy-rtl-booted="1" is present');
   assert.ok(head.querySelector('#agy-persian-rtl-style'));
   assert.equal(slashBubble.getAttribute('dir'), 'rtl');
+  assert.equal(html.querySelectorAll('#agy-rtl-toolbar-host').length, 1);
   assert.equal(headerRight.children[0].id, 'agy-rtl-toolbar-host');
+
+  // Verify live applyPrefs mutates DOM attributes & CSS variables immediately
+  sandbox.__agyPersianRtl.applyPrefs({ enabled: false });
+  assert.equal(html.getAttribute('data-agy-rtl-enabled'), '0');
+  assert.equal(slashBubble.getAttribute('data-agy-fa'), null);
+  sandbox.__agyPersianRtl.applyPrefs({ enabled: true, font: 'Tahoma', lineHeight: 1.6 });
+  assert.equal(html.getAttribute('data-agy-rtl-enabled'), '1');
+  assert.equal(slashBubble.getAttribute('data-agy-fa'), '1');
+  assert.equal(html.style['--agy-line-height'], '1.6');
+  assert.ok(String(html.style['--agy-persian-font']).startsWith("'Tahoma'"));
 
   // Re-inject same hash -> syncs prefs without duplicating toolbar
   const s2 = buildInjectionScript({ version: '3.0.0', css, js, hash: 'hash-1', prefs: { ...DEFAULT_SETTINGS, fontScale: 115 } });
