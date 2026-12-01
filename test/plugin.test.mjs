@@ -383,6 +383,11 @@ test('sidecar HTTP server on ephemeral port enforces x-sidecar-token auth', asyn
     assert.equal(htmlRes.status, 200);
     const htmlBody = await htmlRes.text();
     assert.ok(htmlBody.includes('dir="rtl"') && htmlBody.includes('Vazirmatn'));
+    const inlineScripts = [...htmlBody.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+    assert.ok(inlineScripts.length > 0, 'sidecar HTML must include inline script');
+    for (const m of inlineScripts) {
+      assert.doesNotThrow(() => new Function(m[1]), 'sidecar inline <script> must have zero syntax errors');
+    }
 
     const statusRes = await fetch(`http://127.0.0.1:${freePort}/api/status`, {
       headers: { 'x-sidecar-token': 'test-token-xyz' }
