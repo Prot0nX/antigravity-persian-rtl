@@ -401,6 +401,13 @@ test('installPlugin and uninstallPlugin manage isolated plugin folder cleanly', 
     assert.ok(!existsSync(join(dest, '.git')), 'must never copy .git into plugin install dir');
     assert.ok(!existsSync(join(dest, 'state')), 'must never copy state into plugin install dir');
 
+    // In-place upgrade overwrites modified files and prunes stale files without wiping dest root
+    writeFileSync(join(dest, 'stale-old-file.txt'), 'old', 'utf8');
+    writeFileSync(join(dest, 'plugin.json'), '{"name":"corrupted"}', 'utf8');
+    installPlugin({ sourceDir: repoRoot, home: fakeHome, configureWinShortcuts: false });
+    assert.equal(existsSync(join(dest, 'stale-old-file.txt')), false, 'stale files must be pruned on in-place upgrade');
+    assert.equal(JSON.parse(readFileSync(join(dest, 'plugin.json'), 'utf8')).name, 'antigravity-persian-rtl');
+
     const un = uninstallPlugin({ home: fakeHome });
     assert.equal(un.removed, true);
     assert.equal(existsSync(dest), false);

@@ -530,6 +530,10 @@ html:not([data-agy-rtl-enabled="0"]) [data-agy-fa="1"] [data-slot-out] {
   outline: none;
 }
 
+.agy-select {
+  color-scheme: dark;
+}
+
 .agy-select option {
   background: #18181B;
   color: #F4F4F5;
@@ -539,6 +543,10 @@ html:not([data-agy-rtl-enabled="0"]) [data-agy-fa="1"] [data-slot-out] {
 #agy-rtl-popover[data-theme="light"] .agy-custom-input {
   background: rgba(0, 0, 0, 0.04);
   border-color: rgba(0, 0, 0, 0.13);
+}
+
+#agy-rtl-popover[data-theme="light"] .agy-select {
+  color-scheme: light;
 }
 
 #agy-rtl-popover[data-theme="light"] .agy-select option {
