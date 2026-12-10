@@ -4,7 +4,7 @@
     "main.mjs"
   ],
   "env": {
-    "AGY_PERSIAN_RTL_VERSION": "3.0.0",
+    "AGY_PERSIAN_RTL_VERSION": "3.1.0",
     "NODE_USE_ENV_PROXY": "0"
   },
   "restart_policy": "always",

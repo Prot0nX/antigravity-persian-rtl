@@ -1,7 +1,7 @@
 {
   "name": "antigravity-persian-rtl",
   "displayName": "Persian RTL & Vazirmatn",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Standard Persian RTL layout, Vazirmatn typography, and live studio toolbar for Antigravity Desktop — runs as a native sidecar plugin and survives all client updates without patching app.asar.",
   "logo": "assets/logo.svg",
   "author": {

@@ -8,10 +8,11 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
+  statSync,
   unlinkSync,
   writeFileSync
 } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCleanTargetEnv } from '../lib/launcher.mjs';
 
@@ -87,6 +88,37 @@ function defaultListPids(matcher, excludePids) {
   return parseTasklistPids(res.stdout, matcher, excludePids);
 }
 
+/** True when `filePath` lives inside `dir` (case-insensitive on Windows). */
+export function isPathInside(filePath, dir) {
+  if (!filePath || !dir) return false;
+  const norm = p => resolve(String(p)).replace(/[\\/]+$/, '').toLowerCase();
+  const f = norm(filePath);
+  const d = norm(dir);
+  return f === d || f.startsWith(d + '\\') || f.startsWith(d + '/');
+}
+
+/** language_server*.exe PIDs that belong to this Antigravity install only (other tools ship same-named binaries). */
+function defaultListInstallLsPids(installDir, excludePids) {
+  if (!installDir) return [];
+  const script = "$ProgressPreference='SilentlyContinue'; Get-CimInstance Win32_Process -Filter \"Name LIKE 'language_server%'\" -Property ProcessId, ExecutablePath | ForEach-Object { \"$($_.ProcessId)|$($_.ExecutablePath)\" }";
+  const res = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+    windowsHide: true,
+    timeout: 10000
+  });
+  if (!res || res.error || res.status !== 0) return [];
+  const pids = [];
+  for (const line of String(res.stdout || '').split(/\r?\n/)) {
+    const m = /^(\d+)\|(.+)$/.exec(line.trim());
+    if (!m) continue;
+    const pid = Number(m[1]);
+    if (excludePids.has(pid) || !LANGUAGE_SERVER_IMAGE_RE.test(basename(m[2]))) continue;
+    if (isPathInside(m[2], installDir)) pids.push(pid);
+  }
+  return pids;
+}
+
 function defaultGracefulKill(pids) {
   if (!pids?.length) return;
   try {
@@ -144,6 +176,12 @@ export async function runRelaunchJob(jobPath, deps = {}) {
   const spawnProcess = deps.spawnProcess || spawn;
   const isPidAlive = deps.isPidAlive || defaultIsPidAlive;
   const env = deps.env || process.env;
+  const installDir = job.installDir || dirname(job.exe);
+  const listInstallLsPids = deps.listInstallLsPids || (deps.listPids
+    ? () => listPids(LANGUAGE_SERVER_IMAGE_RE).filter(p => !excludePids.has(p))
+    : () => defaultListInstallLsPids(installDir, excludePids));
+  const portWaitMs = deps.portWaitMs ?? 20000;
+  const statFile = deps.statFile || (p => { try { return statSync(p); } catch { return null; } });
 
   const settleMs = deps.settleMs ?? 350;
   const gracefulTimeoutMs = deps.gracefulTimeoutMs ?? 3500;
@@ -165,6 +203,7 @@ export async function runRelaunchJob(jobPath, deps = {}) {
         restoredAsar,
         ...(restoreError ? { restoreError } : {}),
         ...(extra.error ? { error: extra.error } : {}),
+        ...(typeof extra.portVerified === 'boolean' ? { portVerified: extra.portVerified } : {}),
         pid: process.pid,
         at: Date.now()
       });
@@ -206,16 +245,22 @@ export async function runRelaunchJob(jobPath, deps = {}) {
     }
   }
 
-  // Stop language_server processes so Sidecars do not respawn during app.asar restoration
-  const lsPids = listPids(LANGUAGE_SERVER_IMAGE_RE).filter(p => !excludePids.has(p));
-  if (lsPids.length) {
-    appendLog(job.logPath, `force kill language_server pids=${lsPids.join(',')}`);
-    forceKill(lsPids);
-    await waitUntilExited(LANGUAGE_SERVER_IMAGE_RE, 2500);
+  const needsAsarRestore = Boolean(job.asarBackupPath && job.asarPath && existsSync(job.asarBackupPath));
+
+  // Only a legacy app.asar restore needs the language server gone (it respawns sidecars that
+  // would lock the file). A plain relaunch leaves it alone: Antigravity frees its port itself.
+  if (needsAsarRestore) {
+    const lsPids = listInstallLsPids();
+    if (lsPids.length) {
+      appendLog(job.logPath, `force kill language_server pids=${lsPids.join(',')}`);
+      forceKill(lsPids);
+      const deadline = Date.now() + 2500;
+      while (listInstallLsPids().length && Date.now() < deadline) await sleep(pollMs);
+    }
   }
 
   // 2. Restore app.asar from backup if present
-  if (job.asarBackupPath && existsSync(job.asarBackupPath) && job.asarPath) {
+  if (needsAsarRestore) {
     writeStatus('restoring-asar');
     for (let i = 0; i < retryCount; i++) {
       const stray = listPids(ANTIGRAVITY_IMAGE_RE).filter(p => !excludePids.has(p));
@@ -246,6 +291,7 @@ export async function runRelaunchJob(jobPath, deps = {}) {
   appendLog(job.logPath, `launching ${job.exe} ${(job.args || []).join(' ')}`);
   let child = null;
   let spawnErr = '';
+  const launchedAt = Date.now();
   try {
     child = spawnProcess(job.exe, Array.isArray(job.args) ? job.args : [], {
       cwd: dirname(job.exe),
@@ -271,8 +317,30 @@ export async function runRelaunchJob(jobPath, deps = {}) {
     }
   }
 
+  // 4. Confirm the new session really exposes the debug port (a fresh DevToolsActivePort),
+  //    not merely that a process started.
+  let portVerified = null;
+  if (verified && job.portFile && portWaitMs > 0) {
+    writeStatus('waiting-debug-port');
+    portVerified = false;
+    const deadline = Date.now() + portWaitMs;
+    while (Date.now() < deadline) {
+      const st = statFile(job.portFile);
+      if (st && st.mtimeMs >= launchedAt - 2000 && st.size > 0) {
+        portVerified = true;
+        break;
+      }
+      await sleep(Math.max(pollMs, 250));
+    }
+    appendLog(job.logPath, `debug port ${portVerified ? 'verified' : 'not detected'} (${job.portFile})`);
+  }
+
   const finalError = spawnErr || (!verified ? 'launch-failed' : '');
-  writeStatus(verified ? 'done' : 'failed', { ok: verified, ...(finalError ? { error: finalError } : {}) });
+  writeStatus(verified ? 'done' : 'failed', {
+    ok: verified,
+    ...(portVerified !== null ? { portVerified } : {}),
+    ...(finalError ? { error: finalError } : {})
+  });
   appendLog(job.logPath, `done ok=${verified} restoredAsar=${restoredAsar}${finalError ? ` error=${finalError}` : ''}`);
   cleanupJobFile();
 
