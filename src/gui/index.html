@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="fa" dir="rtl" data-theme="dark" translate="no" class="notranslate">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="google" content="notranslate" />
+  <!--AGY_RTL_TOKEN_META-->
+  <title>مدیریت فارسی‌ساز Antigravity</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/app.css" />
+  <style id="preview-font-face"></style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="brand-group">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 6H9M20 12h-7M20 18H7" />
+            <path d="M9 15l-3 3 3 3" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>مدیریت فارسی‌ساز <bdi>Antigravity</bdi></h1>
+          <p class="brand-sub">پلاگین بومی <bdi>Sidecar</bdi>، تایپوگرافی وزیرمتن و همگام‌سازی زنده <bdi>CDP</bdi></p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <div class="status-pills" aria-live="polite">
+          <span class="pill" id="pill-desktop">
+            <span class="dot" id="dot-desktop" aria-hidden="true"></span>
+            <span id="txt-desktop">بررسی <bdi>Antigravity</bdi></span>
+          </span>
+          <span class="pill" id="pill-plugin">
+            <span class="dot" id="dot-plugin" aria-hidden="true"></span>
+            <span id="txt-plugin">وضعیت پلاگین</span>
+          </span>
+          <span class="pill" id="pill-cdp">
+            <span class="dot" id="dot-cdp" aria-hidden="true"></span>
+            <span id="txt-cdp">پورت <bdi>CDP</bdi></span>
+          </span>
+        </div>
+
+        <button type="button" class="icon-btn" id="btn-theme" aria-label="تغییر پوسته روشن یا تاریک" title="تغییر پوسته">
+          <svg id="icon-theme" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="workspace-grid">
+      <section class="pane controls-pane" aria-labelledby="heading-controls">
+        <div class="pane-head">
+          <h2 id="heading-controls">پیکربندی فارسی‌ساز</h2>
+          <span class="mono-meta" id="app-version">v3.1.0</span>
+        </div>
+
+        <div class="controls-scroll">
+          <div class="alert-banner" id="legacy-banner" hidden>
+            <div class="alert-text">
+              پچ قدیمی <bdi>app.asar.orig.bak</bdi> روی سیستم باقی مانده است و می‌تواند با پلاگین بومی تداخل ایجاد کند
+            </div>
+            <button type="button" class="btn-secondary btn-compact" id="btn-cleanup-legacy">
+              پاکسازی و ری‌استارت
+            </button>
+          </div>
+
+          <div class="control-group">
+            <div class="group-title">پروفایل آماده</div>
+            <div class="preset-grid" role="group" aria-label="پروفایل‌های آماده">
+              <button type="button" class="preset-btn" data-preset="standard" aria-pressed="true">
+                <span class="preset-name">استاندارد</span>
+                <span class="preset-desc"><bdi>RTL</bdi> هوشمند و وزیرمتن متعادل</span>
+              </button>
+              <button type="button" class="preset-btn" data-preset="persian" aria-pressed="false">
+                <span class="preset-name">اعداد فارسی</span>
+                <span class="preset-desc">نمایش ارقام فارسی با فونت وزیرمتن</span>
+              </button>
+              <button type="button" class="preset-btn" data-preset="reading" aria-pressed="false">
+                <span class="preset-name">مطالعه</span>
+                <span class="preset-desc">اندازه درشت‌تر و فاصله خطوط بازتر</span>
+              </button>
+              <button type="button" class="preset-btn" data-preset="dev" aria-pressed="false">
+                <span class="preset-name">توسعه‌دهنده</span>
+                <span class="preset-desc">متن فشرده و ایزوله کدهای خطی</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <div class="field-head">
+              <label for="sel-font">فونت فارسی</label>
+              <span class="font-badge" id="font-status-badge">در حال بررسی</span>
+            </div>
+            <div class="font-row">
+              <select id="sel-font" name="font"></select>
+              <button type="button" class="btn-secondary btn-compact" id="btn-install-font" hidden>
+                نصب فونت برای ویندوز
+              </button>
+            </div>
+            <input type="text" id="inp-custom-font" class="text-input" placeholder="نام فونت سیستم (مثلاً IRANSansX)" dir="ltr" hidden />
+          </div>
+
+          <div class="control-group two-col-controls">
+            <div>
+              <div class="group-title" id="lbl-mode">تشخیص جهت متن</div>
+              <div class="seg-control" role="group" aria-labelledby="lbl-mode">
+                <button type="button" class="seg-btn" data-field="mode" data-val="smart" aria-pressed="true">هوشمند</button>
+                <button type="button" class="seg-btn" data-field="mode" data-val="auto" aria-pressed="false">خودکار</button>
+                <button type="button" class="seg-btn" data-field="mode" data-val="force" aria-pressed="false">همیشه راست</button>
+              </div>
+            </div>
+            <div>
+              <div class="group-title" id="lbl-recovery">پس از آپدیت <bdi>Antigravity</bdi></div>
+              <div class="seg-control" role="group" aria-labelledby="lbl-recovery">
+                <button type="button" class="seg-btn" data-field="recovery" data-val="auto" aria-pressed="true">خودکار</button>
+                <button type="button" class="seg-btn" data-field="recovery" data-val="prompt" aria-pressed="false">پرسش</button>
+                <button type="button" class="seg-btn" data-field="recovery" data-val="off" aria-pressed="false">شورتکات</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="control-group two-col-controls">
+            <div class="range-field">
+              <div class="field-head">
+                <label for="rng-scale">اندازه متن فارسی</label>
+                <output class="mono-val" id="val-scale" for="rng-scale">100%</output>
+              </div>
+              <input type="range" id="rng-scale" min="85" max="135" step="1" value="100" />
+            </div>
+            <div class="range-field">
+              <div class="field-head">
+                <label for="rng-lh">فاصله خطوط</label>
+                <output class="mono-val" id="val-lh" for="rng-lh">1.85</output>
+              </div>
+              <input type="range" id="rng-lh" min="1.40" max="2.30" step="0.05" value="1.85" />
+            </div>
+          </div>
+
+          <div class="control-group">
+            <div class="group-title">قابلیت‌های هوشمند و بومی</div>
+            <div class="switches-grid">
+              <div class="switch-row">
+                <span class="switch-label" id="lbl-sw-enabled">فعال بودن فارسی‌ساز</span>
+                <button type="button" role="switch" aria-checked="true" aria-labelledby="lbl-sw-enabled" class="switch-btn" data-bool="enabled"></button>
+              </div>
+              <div class="switch-row">
+                <span class="switch-label" id="lbl-sw-digits">اعداد فارسی (<bdi>ss01</bdi>)</span>
+                <button type="button" role="switch" aria-checked="false" aria-labelledby="lbl-sw-digits" class="switch-btn" data-bool="persianDigits"></button>
+              </div>
+              <div class="switch-row">
+                <span class="switch-label" id="lbl-sw-input">راست‌چین هوشمند کادر تایپ</span>
+                <button type="button" role="switch" aria-checked="true" aria-labelledby="lbl-sw-input" class="switch-btn" data-bool="rtlInput"></button>
+              </div>
+              <div class="switch-row">
+                <span class="switch-label" id="lbl-sw-code">ایزوله کدهای درون‌خطی (<bdi>LTR</bdi>)</span>
+                <button type="button" role="switch" aria-checked="true" aria-labelledby="lbl-sw-code" class="switch-btn" data-bool="isolateInlineCode"></button>
+              </div>
+            </div>
+          </div>
+
+          <details class="advanced-box" id="advanced-box">
+            <summary>مسیرها، شورتکات‌ها و تشخیص پیشرفته</summary>
+            <div class="advanced-body">
+              <div class="meta-row">
+                <span class="meta-label">مسیر پلاگین بومی</span>
+                <code class="meta-path" id="meta-plugin-dir" dir="ltr">—</code>
+              </div>
+              <div class="meta-row">
+                <span class="meta-label">پوشه داده تنظیمات</span>
+                <code class="meta-path" id="meta-data-dir" dir="ltr">—</code>
+              </div>
+              <div class="meta-row">
+                <span class="meta-label">فایل اجرایی <bdi>Antigravity</bdi></span>
+                <code class="meta-path" id="meta-exe-path" dir="ltr">—</code>
+              </div>
+              <div class="meta-row">
+                <span class="meta-label">همزیستی <bdi>agy-powertools</bdi></span>
+                <span class="meta-value" id="meta-powertools">در حال بررسی</span>
+              </div>
+
+              <div class="meta-row">
+                <span class="meta-label">دستور اجرای دستی دیباگ</span>
+                <div class="cmd-inline">
+                  <code class="meta-path" id="meta-manual-cmd" dir="ltr">—</code>
+                  <button type="button" class="btn-secondary btn-xs" id="btn-copy-cmd">کپی</button>
+                </div>
+              </div>
+
+              <div class="advanced-actions">
+                <button type="button" class="btn-secondary btn-compact" id="btn-heal-shortcuts">
+                  ترمیم شورتکات‌های ویندوز
+                </button>
+                <label class="inline-check">
+                  <input type="checkbox" id="chk-shortcuts-on-install" checked />
+                  <span>ترمیم خودکار شورتکات هنگام نصب</span>
+                </label>
+              </div>
+
+              <div class="ide-section" id="ide-section" hidden>
+                <div class="ide-head">
+                  <span class="group-title">پشتیبانی جانبی <bdi>Antigravity IDE</bdi></span>
+                  <span class="font-badge" id="ide-status-badge">شناسایی شد</span>
+                </div>
+                <div class="ide-actions">
+                  <button type="button" class="btn-secondary btn-compact" id="btn-ide-patch">پچ استایل <bdi>IDE</bdi></button>
+                  <button type="button" class="btn-secondary btn-compact" id="btn-ide-restore">بازگردانی <bdi>IDE</bdi></button>
+                  <label class="inline-check">
+                    <input type="checkbox" id="chk-include-ide" />
+                    <span>همراه نصب پلاگین پچ شود</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <footer class="actions-bar">
+          <button type="button" class="btn-primary" id="btn-install">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="20 6 9 17 4 12" />
+            </svg>
+            <span id="txt-install-btn">نصب و فعال‌سازی</span>
+          </button>
+
+          <button type="button" class="btn-secondary" id="btn-launch">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="6 4 20 12 6 20 6 4" />
+            </svg>
+            <span id="txt-launch-btn">اجرای <bdi>Antigravity</bdi></span>
+          </button>
+
+          <button type="button" class="btn-secondary" id="btn-dry-run">
+            شبیه‌سازی نصب
+          </button>
+
+          <button type="button" class="btn-danger" id="btn-uninstall">
+            حذف پلاگین
+          </button>
+        </footer>
+      </section>
+
+      <section class="pane preview-pane" aria-label="پیش‌نمایش زنده و گزارش اجرا">
+        <div class="pane-tabs" role="tablist">
+          <button type="button" role="tab" id="tab-preview" class="tab-btn" aria-selected="true" aria-controls="panel-preview">
+            پیش‌نمایش زنده <bdi>Antigravity</bdi>
+          </button>
+          <button type="button" role="tab" id="tab-logs" class="tab-btn" aria-selected="false" aria-controls="panel-logs">
+            گزارش اجرا و تشخیص
+          </button>
+        </div>
+
+        <div id="panel-preview" class="tab-panel" role="tabpanel" aria-labelledby="tab-preview">
+          <div class="agy-mockup" id="agy-mockup" data-mode="smart">
+            <div class="agy-titlebar">
+              <div class="agy-title-left">
+                <span class="agy-workspace-dot" aria-hidden="true"></span>
+                <span class="agy-title-text">گفتگوی ایجنت — پروژه وب‌اپ</span>
+              </div>
+              <div class="agy-title-actions">
+                <span class="agy-chip" id="pv-toolbar-chip">فارسی</span>
+                <span class="keycap-pair" dir="ltr">
+                  <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>
+                </span>
+              </div>
+            </div>
+
+            <div class="agy-chat-body" id="pv-chat-body">
+              <div class="pv-user-msg" id="pv-user-msg">
+                <span class="pv-slash-chip" dir="ltr">/plan</span>
+                <span class="pv-user-text">ساختار ماژول <bdi>auth</bdi> و مدیریت نشست را به فارسی توضیح بده و جدول مقایسه بگذار</span>
+              </div>
+
+              <div class="pv-step-card">
+                <span class="pv-step-dot" aria-hidden="true"></span>
+                <span class="pv-step-label">در حال بررسی فایل‌های احراز هویت و نشست</span>
+              </div>
+
+              <div class="pv-prose-block" id="pv-prose">
+                <h3>مدیریت نشست در معماری ماژولار</h3>
+                <p>
+                  در پلاگین بومی، فایل تنظیمات <code class="pv-inline-code">settings.json</code> به‌صورت اتمیک ذخیره می‌شود و پس از به‌روزرسانی، نگهبان <code class="pv-inline-code">guardian.mjs</code> وضعیت پورت <code class="pv-inline-code">DevToolsActivePort</code> را بررسی می‌کند.
+                </p>
+                <ul class="pv-list">
+                  <li>حفظ کامل کدهای فنی و متغیرها در جهت چپ‌به‌راست</li>
+                  <li>تایپوگرافی یکدست وزیرمتن با اعداد جدول‌بندی‌شده</li>
+                </ul>
+
+                <div class="pv-table-wrap">
+                  <table class="pv-table">
+                    <thead>
+                      <tr>
+                        <th>مؤلفه</th>
+                        <th>فایل مرجع</th>
+                        <th>تأخیر اتصال</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td>میزبان دیباگ زنده</td>
+                        <td class="mono-cell" dir="ltr">lib/cdp-host.mjs</td>
+                        <td class="mono-cell pv-num" dir="ltr">12 ms</td>
+                      </tr>
+                      <tr>
+                        <td>نگهبان پس از آپدیت</td>
+                        <td class="mono-cell" dir="ltr">lib/guardian.mjs</td>
+                        <td class="mono-cell pv-num" dir="ltr">4.5 ms</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <pre class="pv-codeblock" dir="ltr"><code>const saved = store.set({ mode: 'smart', fontScale: 105 });
+await pushSettingsOnce({ pluginDir, prefs: saved });</code></pre>
+              </div>
+            </div>
+
+            <div class="agy-composer-wrap">
+              <div class="agy-composer">
+                <input
+                  type="text"
+                  id="pv-composer-input"
+                  class="pv-input"
+                  value="اینجا فارسی یا English بنویسید تا جهت‌دهی زنده بررسی شود"
+                  aria-label="کادر تایپ پیش‌نمایش زنده"
+                />
+                <span class="pv-send-pill" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M5 12h14M12 5l7 7-7 7" />
+                  </svg>
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="panel-logs" class="tab-panel" role="tabpanel" aria-labelledby="tab-logs" hidden>
+          <div class="logs-toolbar">
+            <div class="shortcuts-legend">
+              <span class="legend-item">
+                <span class="legend-label">روشن/خاموش فارسی‌ساز</span>
+                <span class="keycap-pair" dir="ltr"><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd></span>
+              </span>
+            </div>
+            <div class="logs-toolbar-actions">
+              <button type="button" class="btn-secondary btn-xs" id="btn-refresh-status">بررسی مجدد</button>
+              <button type="button" class="btn-secondary btn-xs" id="btn-copy-logs">کپی گزارش</button>
+            </div>
+          </div>
+
+          <div class="log-list" id="log-list" aria-live="polite"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
