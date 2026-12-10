@@ -13,3 +13,5 @@ state/
 *.log
 .DS_Store
 Thumbs.db
+/graft
+/.ignore

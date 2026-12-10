@@ -17,6 +17,22 @@
 - کاملاً با پلاگین **`agy-powertools`** همزیستی دارد (هرگز شورتکات‌های مدیریت‌شده توسط Powertools را تغییر نمی‌دهد).
 - با خاموش کردن یا حذف پلاگین از صفحه `Customizations` داخل خود Antigravity، استایل‌ها و دکمه هدر بلافاصله بدون نیاز به ری‌استارت پاک می‌شوند.
 
+### لایه ترمیم خودکار بعد از آپدیت (نسخه ۳.۱)
+
+فایل‌های پلاگین با آپدیت پاک نمی‌شوند، اما سوییچ `--remote-debugging-port` که تزریق زنده به آن نیاز دارد **با هر آپدیت از دست می‌رفت**:
+آپدیت‌کننده Antigravity برنامه را بعد از نصب **بدون هیچ آرگومانی** دوباره اجرا می‌کند، نصب‌کننده ممکن است شورتکات‌ها را از نو بسازد، و برنامه وقتی بدون این سوییچ اجرا شود فایل `DevToolsActivePort` را پاک می‌کند. نتیجه این بود که بعد از هر آپدیت فارسی‌ساز تا یک ری‌استارت دستی غیرفعال می‌ماند.
+
+از نسخه ۳.۱، خودِ Sidecar (که Antigravity بعد از هر آپدیت حتماً اجرایش می‌کند) این وضعیت را ترمیم می‌کند:
+
+1. **ترمیم شورتکات‌ها (بدون مسدود کردن):** چند ثانیه بعد از هر اجرا، تمام شورتکات‌هایی که به `Antigravity.exe` اشاره می‌کنند — دسکتاپ (شامل OneDrive و دسکتاپ عمومی)، منوی استارت، **نوار وظیفه (Taskbar) پین‌شده** و پوشه `Antigravity` — بررسی و پارامتر دیباگ به آن‌ها اضافه می‌شود. شورتکاتی که هدفش جابه‌جا شده به مسیر فعلی برنامه اصلاح می‌شود. شورتکات‌های `agy-powertools` و برنامه‌های هم‌نام (مثل `Antigravity Tools`) دست نمی‌خورند.
+2. **تشخیص دقیق:** نبودن فایل پورت **و** فایل پورت باقی‌مانده‌ای که پورتش اتصال را رد می‌کند، هر دو «پورت دیباگ غیرفعال» حساب می‌شوند.
+3. **فعال‌سازی دوباره هوشمند:** هر بار که اتصال برقرار است، اثر انگشت نسخه نصب‌شده (`Antigravity.exe` + `app.asar`) ذخیره می‌شود. اگر نسخه عوض شده باشد (یعنی آپدیت انجام شده) و برنامه همین چند لحظه پیش باز شده باشد، Sidecar **یک‌بار به‌طور خودکار** Antigravity را با پورت دیباگ ری‌استارت می‌کند (حداکثر ۲ تلاش برای هر نسخه، یک‌بار در هر نشست). در بقیه حالت‌ها (مثلاً برنامه مدتی است باز است) فقط **یک‌بار سؤال می‌پرسد** و هرگز کار در جریان را بی‌خبر نمی‌بندد.
+4. **همزیستی امن با `agy-powertools`:** اگر Powertools فعال باشد، ری‌استارت بعد از آپدیت به خودِ آن سپرده می‌شود (که پیام ری‌استارت نشان می‌دهد) و دو ری‌استارت هم‌زمان هرگز اجرا نمی‌شود.
+
+رفتار بند ۳ از پنل **`Persian RTL`** با گزینه «بعد از به‌روزرسانی Antigravity» قابل تغییر است: **خودکار** (پیش‌فرض)، **قبل از ری‌استارت بپرس**، یا **فقط اصلاح شورتکات‌ها**. گزارش تصمیم‌ها در `~/.gemini/antigravity/plugin_data/antigravity-persian-rtl/guardian.log` ثبت می‌شود.
+
+> نکته: بخش اختیاری **Antigravity IDE** (که با `antigravity_rtl.py` فایل‌های داخل پوشه نصب IDE را پچ می‌کند) ذاتاً با آپدیت IDE پاک می‌شود و باید بعد از آپدیت دوباره اجرا شود؛ لایه ترمیم بالا مخصوص Antigravity (Desktop) است.
+
 ---
 
 ## ویژگی‌های کلیدی
@@ -40,9 +56,34 @@
 
 ---
 
-## نصب سریع (در ۱ دستور)
+## نصب سریع و پنل گرافیکی (GUI)
 
-### روش ۱: نصب آنلاین با PowerShell (پیشنهادی)
+### روش ۱: نصب و مدیریت با پنل گرافیکی دسکتاپ (GUI)
+
+پروژه دارای یک پنل نصب و مدیریت گرافیکی مستقل (مشابه معماری `atomic-rtl`) با پیش‌نمایش زنده محیط Antigravity، نصب‌کننده یک‌کلیکه فونت‌های فارسی روی ویندوز، همگام‌سازی زنده CDP، شبیه‌سازی نصب (`Dry-Run`) و پاکسازی بکاپ‌های قدیمی است:
+
+![پنل گرافیکی نصب و پیش‌نمایش زنده Antigravity](docs/screenshots/gui-preview.png)
+
+![پنل گرافیکی گزارش اجرا و تشخیص وضعیت](docs/screenshots/gui-logs.png)
+
+</div>
+
+```powershell
+# کلون مخزن و اجرای مستقیم پنل گرافیکی (بدون نمایش پنجره سیاه کنسول)
+git clone https://github.com/Prot0nX/antigravity-persian-rtl.git
+cd antigravity-persian-rtl
+.\Install-GUI.bat
+
+# یا اجرا از طریق npm
+npm run gui
+
+# یا اجرای آنلاین با PowerShell همراه با باز کردن پنل گرافیکی
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Prot0nX/antigravity-persian-rtl/main/install.ps1))) -Gui
+```
+
+<div dir="rtl">
+
+### روش ۲: نصب فوری خط فرمان با PowerShell (CLI)
 
 </div>
 
@@ -52,7 +93,7 @@ irm https://raw.githubusercontent.com/Prot0nX/antigravity-persian-rtl/main/insta
 
 <div dir="rtl">
 
-### روش ۲: کلون یا دانلود مخزن و اجرای نصب‌کننده
+### روش ۳: کلون یا دانلود مخزن و اجرای نصب‌کننده سریع CLI
 
 </div>
 
@@ -88,12 +129,17 @@ irm https://raw.githubusercontent.com/Prot0nX/antigravity-persian-rtl/main/unins
 | --- | --- |
 | `plugin.json` / `package.json` | مانیفست رسمی پلاگین Antigravity بدون وابستگی خارجی |
 | `sidecars/rtl/sidecar.json` / `main.mjs` | تنظیمات Sidecar با `restart_policy: always` و نقطه شروع سرویس |
-| `lib/cdp-host.mjs` | اتصال خودکار به `DevToolsActivePort`، تزریق زنده و `hot-reload` روی پنجره‌های چت و Swarm |
+| `lib/cdp-host.mjs` | اتصال خودکار به `DevToolsActivePort`، تزریق زنده و کاوش تک‌اجرای CDP برای GUI |
 | `lib/sidecar-ui.mjs` | سرور HTTP احراز هویت‌شده و رابط وب پنل فارسی در سایدبار کمکی Antigravity |
+| `lib/system-detect.mjs` | تشخیص وضعیت Antigravity، پلاگین بومی، فونت‌های ویندوز و Antigravity IDE |
+| `lib/gui-server.mjs` / `src/gui/` | سرور محلی امن و رابط گرافیکی دسکتاپ (`Install-GUI.bat` / `npm run gui`) |
 | `lib/settings.mjs` | ذخیره اتمیک و همگام‌سازی زنده تنظیمات در `plugin_data/antigravity-persian-rtl` |
-| `lib/launcher.mjs` / `lib/lifecycle.mjs` | نصب/حذف پلاگین و ترمیم شورتکات‌ها با حفظ کامل همزیستی با `agy-powertools` |
+| `lib/launcher.mjs` / `lib/lifecycle.mjs` | نصب/حذف پلاگین و ترمیم شورتکات‌ها (دسکتاپ، استارت، Taskbar) با حفظ کامل همزیستی با `agy-powertools` |
+| `lib/guardian.mjs` | لایه ترمیم خودکار بعد از آپدیت: اثر انگشت نسخه، تصمیم ری‌استارت خودکار/پرسش، جلوگیری از حلقه و تداخل |
 | `assets/agy-rtl.css` / `assets/agy-rtl.js` | استایل وزیرمتن، تایپوگرافی RTL و جعبه ابزار بالای صفحه (سازگار با `Trusted Types`) |
 | `test/plugin.test.mjs` | تست‌های خودکار `node --test` برای مانیفست، CDP، احراز هویت Sidecar، و چرخه نصب |
+| `test/gui.test.mjs` | تست‌های سرور GUI، امنیت توکن/CSP، اکشن‌های نصب/شبیه‌سازی/حذف و هندسه پنجره |
+| `test/resilience.test.mjs` | تست‌های سناریوی آپدیت: تشخیص پورت قدیمی، ری‌استارت یک‌باره، سقف تلاش، همزیستی با Powertools |
 | `antigravity_rtl.py` | ابزار جانبی پایتون برای پشتیبانی از **Antigravity IDE** و بازیابی بکاپ‌های قدیمی |
 
 ---
@@ -103,8 +149,8 @@ irm https://raw.githubusercontent.com/Prot0nX/antigravity-persian-rtl/main/unins
 </div>
 
 ```powershell
-# اجرای تست‌های پلاگین و Sidecar (Node.js)
-node --test test/plugin.test.mjs
+# اجرای تست‌های پلاگین، Sidecar و لایه ترمیم بعد از آپدیت (Node.js)
+npm test
 
 # اجرای تست‌های سازگاری Antigravity IDE (Python)
 python test_antigravity_rtl.py
