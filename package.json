@@ -1,6 +1,6 @@
 {
   "name": "antigravity-persian-rtl",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "description": "Native Antigravity Plugin & Sidecar for Persian RTL layout and Vazirmatn font (update-proof, zero app.asar patching).",
   "type": "module",
   "license": "MIT",

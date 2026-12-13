@@ -351,7 +351,7 @@
   function renderSystemState(sys) {
     if (!sys) return;
     state.sys = sys;
-    el('app-version').textContent = 'v' + (sys.version || '3.1.0');
+    el('app-version').textContent = 'v' + (sys.version || '3.1.1');
 
     // Header pills
     var dotDesktop = el('dot-desktop');

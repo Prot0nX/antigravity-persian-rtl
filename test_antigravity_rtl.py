@@ -142,6 +142,8 @@ def test_rtl_dom_and_header_toolbar() -> None:
         "animation-name: agy-shimmer-text-mask-rtl !important;",
         "animation-name: agy-shimmer-text-content-rtl !important;",
         "[data-agy-fa=\"1\"] [data-slot-out]",
+        "[data-agy-fa-question-header=\"1\"]",
+        "[data-agy-fa-question-header=\"1\"] .ml-auto",
     ):
         assert token in raw_css, f"Missing expected RTL shimmer CSS rule: {token}"
     print("  [PASS] Verified RTL shimmer keyframes & slot-out alignment rules in agy-rtl.css")
@@ -249,11 +251,10 @@ class FakeNode {
       const tid = this.getAttribute('data-testid') || '';
       return tid.startsWith('open-editor');
     }
-    if (sel.startsWith('[data-testid="')) return this.getAttribute('data-testid') === sel.slice(14, -2);
-    if (sel === '[contenteditable="true"]') return this.getAttribute('contenteditable') === 'true';
-    if (sel.startsWith('[role="')) return this.getAttribute('role') === sel.slice(7, -2);
-    if (sel === '[data-agy-fa="1"]') return this.getAttribute('data-agy-fa') === '1';
-    if (sel === '[data-browser-hole]') return this.hasAttribute('data-browser-hole');
+    const attrEq = sel.match(/^\[([a-zA-Z0-9_-]+)="([^"]*)"\]$/);
+    if (attrEq) return this.getAttribute(attrEq[1]) === attrEq[2];
+    const attrHas = sel.match(/^\[([a-zA-Z0-9_-]+)\]$/);
+    if (attrHas) return this.hasAttribute(attrHas[1]);
     if (sel.includes('.')) {
       const [tagPart, ...classes] = sel.split('.');
       if (tagPart && this.tagName !== tagPart.toUpperCase()) return false;
@@ -352,6 +353,21 @@ const shimmerEn = el('span', { class: 'animate-shimmer-text text-muted-foregroun
 body.appendChild(shimmerFa);
 body.appendChild(shimmerEn);
 
+const qHdrFa = el('div', { class: 'flex items-center gap-2' },
+  el('svg', {}),
+  el('span', {}, 'چیدمان نوار عنوان سوال چگونه باشد؟'),
+  el('button', { type: 'button', class: 'ml-auto' }, '×')
+);
+const qCardFa = el('div', { class: 'question-card' },
+  qHdrFa,
+  el('div', { role: 'radiogroup' },
+    el('div', { role: 'radio' }, 'گزینه اول'),
+    el('div', { role: 'radio' }, 'گزینه دوم')
+  ),
+  el('div', {}, el('button', { type: 'button' }, 'Skip'), el('button', { type: 'button' }, 'Submit'))
+);
+body.appendChild(qCardFa);
+
 const docListeners = {};
 global.document = {
   readyState: 'complete',
@@ -431,6 +447,8 @@ assert.strictEqual(pEngFirstFa.getAttribute('dir'), 'rtl');
 assert.strictEqual(pEn.getAttribute('data-agy-fa'), null);
 assert.strictEqual(slashCmdBubble.getAttribute('dir'), 'rtl', 'Slash-command (/plan) bubble with Persian text must be RTL');
 assert.strictEqual(slashCmdBubble.getAttribute('data-agy-fa'), '1', 'Slash-command (/plan) bubble must get Vazirmatn RTL marker');
+assert.strictEqual(qHdrFa.getAttribute('data-agy-fa-question-header'), '1', 'Persian question header must get data-agy-fa-question-header=1');
+assert.strictEqual(qHdrFa.getAttribute('dir'), 'rtl', 'Persian question header must get dir=rtl');
 
 console.log('ALL_V2_TOOLBAR_AND_DOM_ASSERTIONS_PASSED');
 """

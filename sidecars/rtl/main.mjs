@@ -9,7 +9,7 @@ import { startSidecarWebUi } from '../../lib/sidecar-ui.mjs';
 
 const pluginDir = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const pkg = JSON.parse(readFileSync(join(pluginDir, 'package.json'), 'utf8'));
-const version = pkg.version || '3.1.0';
+const version = pkg.version || '3.1.1';
 
 const dataDir = dataDirPath();
 const settingsStore = createSettingsStore(dataDir);

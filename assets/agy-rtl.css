@@ -142,7 +142,8 @@ html:not([data-agy-rtl-enabled="0"]) h6[data-agy-fa="1"] {
 
 /* OpenType Persian numerals (Vazirmatn ss01) — visual only, preserves ASCII digits on copy! */
 html[data-agy-fa-digits="1"]:not([data-agy-rtl-enabled="0"]) [data-agy-fa="1"],
-html[data-agy-fa-digits="1"]:not([data-agy-rtl-enabled="0"]) [data-agy-fa-row="1"] {
+html[data-agy-fa-digits="1"]:not([data-agy-rtl-enabled="0"]) [data-agy-fa-row="1"],
+html[data-agy-fa-digits="1"]:not([data-agy-rtl-enabled="0"]) [data-agy-fa-question-header="1"] {
   font-feature-settings: "ss01" 1;
 }
 
@@ -189,6 +190,29 @@ html:not([data-agy-rtl-enabled="0"]) [data-agy-fa-row="1"] {
   direction: rtl !important;
   text-align: right !important;
   letter-spacing: 0 !important;
+}
+
+/* Ask Question card header/title bars: flip entire bar RTL so icon sits on right and controls on left */
+html:not([data-agy-rtl-enabled="0"]) [data-agy-fa-question-header="1"] {
+  font-family: var(--agy-persian-font) !important;
+  direction: rtl !important;
+  text-align: right !important;
+  letter-spacing: 0 !important;
+}
+
+html:not([data-agy-rtl-enabled="0"]) [data-agy-fa-question-header="1"] .text-left,
+html:not([data-agy-rtl-enabled="0"]) [data-agy-fa-question-header="1"] button {
+  text-align: right !important;
+}
+
+html:not([data-agy-rtl-enabled="0"]) [data-agy-fa-question-header="1"] .ml-auto {
+  margin-left: 0 !important;
+  margin-right: auto !important;
+}
+
+html:not([data-agy-rtl-enabled="0"]) [data-agy-fa-question-header="1"] .mr-auto {
+  margin-right: 0 !important;
+  margin-left: auto !important;
 }
 
 /* Chat input boxes (Lexical contenteditable & textarea, including slash-command / mention tokens) */

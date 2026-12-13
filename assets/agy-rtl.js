@@ -293,6 +293,7 @@
       if (node.nodeType !== 1) continue;
       if (node !== root) {
         if (SKIP_SUBTREE_TAGS[node.tagName]) continue;
+        if (hasClass(node, 'sr-only')) continue;
         var cls = typeof node.className === 'string' ? node.className : '';
         if (cls && (cls.indexOf('katex') !== -1 || cls.indexOf('monaco-editor') !== -1 || cls.indexOf('xterm') !== -1)) {
           continue;
@@ -433,6 +434,259 @@
     updateInputDirection(el);
   }
 
+  var CHROME_EXCLUDE_SELECTOR = 'nav, aside, header, [role="navigation"], [role="menubar"], [role="tablist"], [role="tree"]';
+  var QUESTION_ACTION_RE = /^(skip|submit|next|back)(\s*[↵⏎↩→←])?$/i;
+  var QUESTION_BADGE_RE = /^[1-9]\d?$/;
+  var QUESTION_PAGER_RE = /^\d+(\s*\/\s*\d+)?$/;
+  var HEADER_CANDIDATE_TAGS = {
+    DIV: 1,
+    HEADER: 1,
+    BUTTON: 1,
+    H1: 1,
+    H2: 1,
+    H3: 1,
+    H4: 1,
+    H5: 1,
+    H6: 1,
+    P: 1,
+    LEGEND: 1
+  };
+
+  function getTrimmedText(el) {
+    return el && el.textContent ? String(el.textContent).replace(/\s+/g, ' ').trim() : '';
+  }
+
+  function isQuestionActionButton(el) {
+    if (!el || el.nodeType !== 1) return false;
+    var tag = el.tagName;
+    var role = el.getAttribute ? (el.getAttribute('role') || '') : '';
+    if (tag !== 'BUTTON' && role !== 'button') return false;
+    return QUESTION_ACTION_RE.test(getTrimmedText(el));
+  }
+
+  function hasQuestionActionButton(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (isQuestionActionButton(el)) return true;
+    if (!el.querySelectorAll) return false;
+    var btns = el.querySelectorAll('button, [role="button"]');
+    for (var i = 0; i < btns.length; i++) {
+      if (isQuestionActionButton(btns[i])) return true;
+    }
+    return false;
+  }
+
+  function isNumberedBadgeOptionRow(el) {
+    if (!el || el.nodeType !== 1) return false;
+    var tag = el.tagName;
+    if (tag !== 'DIV' && tag !== 'BUTTON' && tag !== 'LI') return false;
+    if (isQuestionActionButton(el)) return false;
+    var kids = el.children;
+    if (!kids || kids.length < 1 || kids.length > 5) return false;
+    var firstText = getTrimmedText(kids[0]);
+    if (!QUESTION_BADGE_RE.test(firstText)) return false;
+    var fullText = getTrimmedText(el);
+    return fullText.length > firstText.length;
+  }
+
+  function isQuestionOptionNode(el) {
+    if (!el || el.nodeType !== 1 || isExcluded(el)) return false;
+    if (el.closest && el.closest(CHROME_EXCLUDE_SELECTOR)) return false;
+    var tag = el.tagName;
+    var role = el.getAttribute ? (el.getAttribute('role') || '') : '';
+    if (tag === 'LABEL' || role === 'radio' || role === 'checkbox' || role === 'option') {
+      return true;
+    }
+    return isNumberedBadgeOptionRow(el);
+  }
+
+  function countQuestionOptions(root) {
+    if (!root || !root.querySelectorAll) return 0;
+    var seen = [];
+    var ariaOrLabel = root.querySelectorAll('[role="radio"], [role="checkbox"], [role="option"], label');
+    for (var i = 0; i < ariaOrLabel.length; i++) {
+      if (!isExcluded(ariaOrLabel[i])) seen.push(ariaOrLabel[i]);
+    }
+    var rows = root.querySelectorAll('div, button, li');
+    for (var j = 0; j < rows.length; j++) {
+      if (isNumberedBadgeOptionRow(rows[j]) && seen.indexOf(rows[j]) === -1) {
+        seen.push(rows[j]);
+      }
+    }
+    return seen.length;
+  }
+
+  function hasInvalidCardDescendant(el) {
+    if (!el || el.nodeType !== 1) return true;
+    if (el === document.body || el === document.documentElement) return true;
+    if (isExcluded(el)) return true;
+    if (el.closest && el.closest(CHROME_EXCLUDE_SELECTOR)) return true;
+    if (el.querySelector && el.querySelector('[contenteditable="true"], .monaco-editor, .xterm, #agy-rtl-toolbar-host')) {
+      return true;
+    }
+    return false;
+  }
+
+  function isHeaderCandidate(el, scopeRoot) {
+    if (!el || el.nodeType !== 1 || el === scopeRoot) return false;
+    if (!HEADER_CANDIDATE_TAGS[el.tagName]) return false;
+    if (isExcluded(el)) return false;
+    if (isQuestionOptionNode(el) || isQuestionActionButton(el) || hasQuestionActionButton(el)) return false;
+    if (el.querySelector && el.querySelector('textarea, input, [role="radiogroup"], [role="listbox"]')) return false;
+    if (countQuestionOptions(el) >= 2) return false;
+
+    var info = inspectTextOutsideCode(el);
+    if (!info.hasAnyText) return false;
+    if (QUESTION_PAGER_RE.test(getTrimmedText(el))) return false;
+
+    // Header rows typically contain an icon/control button, or act as a title block before options
+    var hasUiControlOrIcon = Boolean(el.querySelector && el.querySelector('svg, button, [role="button"]'));
+    if (hasUiControlOrIcon || el.tagName === 'BUTTON' || /^H[1-6]$/.test(el.tagName)) return true;
+
+    return Boolean(el.children && el.children.length > 0);
+  }
+
+  function unwrapSingleLayoutWrapper(card) {
+    var cur = card;
+    for (var depth = 0; depth < 2; depth++) {
+      if (!cur || !cur.children || cur.children.length !== 1) break;
+      var only = cur.children[0];
+      if (!only || only.tagName !== 'DIV') break;
+      if (isHeaderCandidate(only, card) && countQuestionOptions(only) === 0) break;
+      cur = only;
+    }
+    return cur;
+  }
+
+  function hasPrecedingHeader(container) {
+    var host = unwrapSingleLayoutWrapper(container);
+    var kids = host && host.children;
+    if (!kids || kids.length < 2) return false;
+    for (var i = 0; i < kids.length; i++) {
+      if (isHeaderCandidate(kids[i], container)) return true;
+    }
+    return false;
+  }
+
+  function findQuestionCardFromAnchor(anchor) {
+    var cur = anchor;
+    for (var depth = 0; cur && cur.nodeType === 1 && depth < 6; depth++) {
+      if (cur === document.body || cur === document.documentElement) break;
+      if (hasInvalidCardDescendant(cur)) break;
+
+      if (cur.getAttribute && cur.getAttribute('data-agy-question-card') === '1') {
+        return cur;
+      }
+
+      var optCount = countQuestionOptions(cur);
+      var hasAriaGroup = Boolean(cur.querySelector && cur.querySelector('[role="radiogroup"], [role="listbox"]'));
+      var hasAction = hasQuestionActionButton(cur);
+      if ((optCount >= 2 || hasAriaGroup || (optCount >= 1 && hasAction)) && hasPrecedingHeader(cur)) {
+        return cur;
+      }
+
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+
+  function applyQuestionHeaderRtl(hdr) {
+    if (!hdr || hdr.nodeType !== 1) return;
+    if (!prefs.enabled) {
+      if (hdr.hasAttribute('data-agy-fa-question-header')) {
+        removeAttr(hdr, 'data-agy-fa-question-header');
+        removeAttr(hdr, 'dir');
+      }
+      return;
+    }
+    if (shouldApplyRtl(hdr, true)) {
+      setAttr(hdr, 'data-agy-fa-question-header', '1');
+      setAttr(hdr, 'dir', 'rtl');
+    } else if (hdr.hasAttribute('data-agy-fa-question-header')) {
+      removeAttr(hdr, 'data-agy-fa-question-header');
+      removeAttr(hdr, 'dir');
+    }
+  }
+
+  function processQuestionCard(card) {
+    if (!card || card.nodeType !== 1) return;
+    if (hasInvalidCardDescendant(card)) return;
+
+    if (!prefs.enabled) {
+      if (card.querySelectorAll) {
+        var hdrs = card.querySelectorAll('[data-agy-fa-question-header]');
+        for (var h = 0; h < hdrs.length; h++) {
+          removeAttr(hdrs[h], 'data-agy-fa-question-header');
+          removeAttr(hdrs[h], 'dir');
+        }
+      }
+      removeAttr(card, 'data-agy-question-card');
+      return;
+    }
+
+    setAttr(card, 'data-agy-question-card', '1');
+
+    var seenHeaders = new Set();
+    var host = unwrapSingleLayoutWrapper(card);
+    var children = host && host.children ? host.children : [];
+    for (var i = 0; i < children.length; i++) {
+      var ch = children[i];
+      if (isHeaderCandidate(ch, card)) {
+        seenHeaders.add(ch);
+        applyQuestionHeaderRtl(ch);
+      } else if (countQuestionOptions(ch) >= 1 && ch.children && ch.children.length >= 2) {
+        var subHost = unwrapSingleLayoutWrapper(ch);
+        var subKids = subHost && subHost.children ? subHost.children : [];
+        for (var j = 0; j < subKids.length; j++) {
+          if (isHeaderCandidate(subKids[j], ch)) {
+            seenHeaders.add(subKids[j]);
+            applyQuestionHeaderRtl(subKids[j]);
+          }
+        }
+      }
+    }
+
+    // Re-evaluate already-tagged headers so collapsed cards (with options unmounted) keep or drop RTL accurately
+    if (card.querySelectorAll) {
+      var existing = card.querySelectorAll('[data-agy-fa-question-header]');
+      for (var k = 0; k < existing.length; k++) {
+        if (!seenHeaders.has(existing[k])) {
+          applyQuestionHeaderRtl(existing[k]);
+        }
+      }
+    }
+  }
+
+  function syncQuestionCardsInSubtree(root) {
+    if (!root || root.nodeType !== 1) return;
+    var cards = new Set();
+
+    if (root.closest) {
+      var enclosing = root.closest('[data-agy-question-card="1"]');
+      if (enclosing) cards.add(enclosing);
+    }
+
+    if (root.querySelectorAll) {
+      var marked = root.querySelectorAll('[data-agy-question-card="1"]');
+      for (var m = 0; m < marked.length; m++) {
+        cards.add(marked[m]);
+      }
+
+      var anchors = root.querySelectorAll('[role="radiogroup"], [role="listbox"], [role="radio"], [role="checkbox"], [role="option"], button, label');
+      for (var i = 0; i < anchors.length; i++) {
+        var a = anchors[i];
+        if (a.tagName === 'BUTTON' && !isQuestionActionButton(a) && !isNumberedBadgeOptionRow(a)) {
+          continue;
+        }
+        var found = findQuestionCardFromAnchor(a);
+        if (found) cards.add(found);
+      }
+    }
+
+    cards.forEach(function (card) {
+      processQuestionCard(card);
+    });
+  }
+
   function processSingleElement(el) {
     if (!el || el.nodeType !== 1) return;
 
@@ -457,6 +711,13 @@
       if (el.hasAttribute('data-agy-fa-row')) {
         removeAttr(el, 'data-agy-fa-row');
         removeAttr(el, 'dir');
+      }
+      if (el.hasAttribute('data-agy-fa-question-header')) {
+        removeAttr(el, 'data-agy-fa-question-header');
+        removeAttr(el, 'dir');
+      }
+      if (el.hasAttribute('data-agy-question-card')) {
+        removeAttr(el, 'data-agy-question-card');
       }
       return;
     }
@@ -558,6 +819,7 @@
     for (var i = 0; i < list.length; i++) {
       processSingleElement(list[i]);
     }
+    syncQuestionCardsInSubtree(root);
   }
 
   function processAncestorsAndElement(el) {
@@ -573,6 +835,10 @@
     if (!handledShimmer) {
       var sRoot = findShimmerRoot(el);
       if (sRoot) processSingleElement(sRoot);
+    }
+    if (el && el.closest) {
+      var qCard = el.closest('[data-agy-question-card="1"]');
+      if (qCard) processQuestionCard(qCard);
     }
   }
 
@@ -1167,11 +1433,19 @@
     }
 
     if (document.querySelectorAll) {
-      var tagged = document.querySelectorAll('[data-agy-fa], [data-agy-fa-row]');
+      var tagged = document.querySelectorAll('[data-agy-fa], [data-agy-fa-row], [data-agy-fa-question-header], [data-agy-question-card]');
       for (var i = 0; i < tagged.length; i++) {
+        var hadRtlMarker =
+          tagged[i].hasAttribute('data-agy-fa') ||
+          tagged[i].hasAttribute('data-agy-fa-row') ||
+          tagged[i].hasAttribute('data-agy-fa-question-header');
         removeAttr(tagged[i], 'data-agy-fa');
         removeAttr(tagged[i], 'data-agy-fa-row');
-        removeAttr(tagged[i], 'dir');
+        removeAttr(tagged[i], 'data-agy-fa-question-header');
+        removeAttr(tagged[i], 'data-agy-question-card');
+        if (hadRtlMarker) {
+          removeAttr(tagged[i], 'dir');
+        }
       }
     }
 

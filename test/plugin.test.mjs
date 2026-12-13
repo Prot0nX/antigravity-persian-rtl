@@ -179,13 +179,10 @@ test('CDP injection boots RTL + toolbar + /plan chip, hot-reloads cleanly, and d
       if (sel === 'input:not([type])') return this.tagName === 'INPUT' && !this.hasAttribute('type');
       if (sel.startsWith('input[type="')) return this.tagName === 'INPUT' && this.getAttribute('type') === sel.slice(12, -2);
       if (sel === '[data-testid^="open-editor"]') return (this.getAttribute('data-testid') || '').startsWith('open-editor');
-      if (sel.startsWith('[data-testid="')) return this.getAttribute('data-testid') === sel.slice(14, -2);
-      if (sel === '[contenteditable="true"]') return this.getAttribute('contenteditable') === 'true';
-      if (sel.startsWith('[role="')) return this.getAttribute('role') === sel.slice(7, -2);
-      if (sel === '[data-agy-fa="1"]') return this.getAttribute('data-agy-fa') === '1';
-      if (sel === '[data-agy-fa]') return this.hasAttribute('data-agy-fa');
-      if (sel === '[data-agy-fa-row]') return this.hasAttribute('data-agy-fa-row');
-      if (sel === '[data-browser-hole]') return this.hasAttribute('data-browser-hole');
+      const attrEq = sel.match(/^\[([a-zA-Z0-9_-]+)="([^"]*)"\]$/);
+      if (attrEq) return this.getAttribute(attrEq[1]) === attrEq[2];
+      const attrHas = sel.match(/^\[([a-zA-Z0-9_-]+)\]$/);
+      if (attrHas) return this.hasAttribute(attrHas[1]);
       if (sel.includes('.')) {
         const [tagPart, ...classes] = sel.split('.');
         if (tagPart && this.tagName !== tagPart.toUpperCase()) return false;
@@ -339,6 +336,364 @@ test('CDP injection boots RTL + toolbar + /plan chip, hot-reloads cleanly, and d
   assert.equal(html.getAttribute('data-agy-rtl-v3'), null);
   assert.equal(v3Hosts().length, 0);
   assert.equal(slashBubble.getAttribute('data-agy-fa'), null);
+});
+
+test('Ask Question card header applies smart RTL across DOM variants, live updates, collapse, and dispose', () => {
+  const css = readFileSync(join(repoRoot, 'assets', 'agy-rtl.css'), 'utf8');
+  const js = readFileSync(join(repoRoot, 'assets', 'agy-rtl.js'), 'utf8');
+  assert.ok(css.includes('[data-agy-fa-question-header="1"]'), 'CSS must target question headers');
+  assert.ok(css.includes('[data-agy-fa-question-header="1"] .ml-auto'), 'CSS must flip Tailwind ml-auto on RTL question headers');
+
+  class FakeNode {
+    constructor(nodeType, tagOrText) {
+      this.nodeType = nodeType;
+      if (nodeType === 3) {
+        this.nodeValue = tagOrText;
+      } else {
+        this.tagName = tagOrText.toUpperCase();
+        this.attrs = {};
+        this.childNodes = [];
+        this.className = '';
+        this.id = '';
+        this.value = '';
+        this.listeners = {};
+        this.style = { setProperty(k, v) { this[k] = v; } };
+      }
+      this.parentElement = null;
+    }
+    get firstChild() { return this.childNodes[0] || null; }
+    get nextSibling() {
+      if (!this.parentElement) return null;
+      const idx = this.parentElement.childNodes.indexOf(this);
+      return idx >= 0 ? (this.parentElement.childNodes[idx + 1] || null) : null;
+    }
+    get children() { return this.childNodes.filter(c => c.nodeType === 1); }
+    get textContent() {
+      return this.nodeType === 3 ? this.nodeValue : this.childNodes.map(c => c.textContent).join('');
+    }
+    set textContent(v) {
+      this.childNodes = [new FakeNode(3, String(v))];
+      this.childNodes[0].parentElement = this;
+    }
+    appendChild(child) {
+      if (child.parentElement) {
+        const idx = child.parentElement.childNodes.indexOf(child);
+        if (idx !== -1) child.parentElement.childNodes.splice(idx, 1);
+      }
+      child.parentElement = this;
+      this.childNodes.push(child);
+      return child;
+    }
+    removeChild(child) {
+      const idx = this.childNodes.indexOf(child);
+      if (idx !== -1) {
+        this.childNodes.splice(idx, 1);
+        child.parentElement = null;
+      }
+      return child;
+    }
+    insertBefore(newNode, refNode) {
+      if (!refNode) return this.appendChild(newNode);
+      if (newNode.parentElement) {
+        const oldIdx = newNode.parentElement.childNodes.indexOf(newNode);
+        if (oldIdx !== -1) newNode.parentElement.childNodes.splice(oldIdx, 1);
+      }
+      const idx = this.childNodes.indexOf(refNode);
+      newNode.parentElement = this;
+      if (idx === -1) this.childNodes.push(newNode);
+      else this.childNodes.splice(idx, 0, newNode);
+      return newNode;
+    }
+    contains(other) {
+      let cur = other;
+      while (cur) { if (cur === this) return true; cur = cur.parentElement; }
+      return false;
+    }
+    getBoundingClientRect() { return { top: 8, bottom: 32, left: 800, right: 876 }; }
+    setAttribute(k, v) { if (k === 'id') this.id = String(v); this.attrs[k] = String(v); }
+    getAttribute(k) { return k === 'id' ? (this.id || null) : (Object.hasOwn(this.attrs, k) ? this.attrs[k] : null); }
+    hasAttribute(k) { return k === 'id' ? Boolean(this.id) : Object.hasOwn(this.attrs, k); }
+    removeAttribute(k) { if (k === 'id') this.id = ''; delete this.attrs[k]; }
+    addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
+    removeEventListener(ev, fn) {
+      if (!this.listeners[ev]) return;
+      this.listeners[ev] = this.listeners[ev].filter(f => f !== fn);
+    }
+    matchesSimple(sel) {
+      sel = sel.trim();
+      if (sel.startsWith('#')) return this.id === sel.slice(1);
+      if (sel === 'input:not([type])') return this.tagName === 'INPUT' && !this.hasAttribute('type');
+      if (sel.startsWith('input[type="')) return this.tagName === 'INPUT' && this.getAttribute('type') === sel.slice(12, -2);
+      if (sel === '[data-testid^="open-editor"]') return (this.getAttribute('data-testid') || '').startsWith('open-editor');
+      const attrEq = sel.match(/^\[([a-zA-Z0-9_-]+)="([^"]*)"\]$/);
+      if (attrEq) return this.getAttribute(attrEq[1]) === attrEq[2];
+      const attrHas = sel.match(/^\[([a-zA-Z0-9_-]+)\]$/);
+      if (attrHas) return this.hasAttribute(attrHas[1]);
+      if (sel.includes('.')) {
+        const [tagPart, ...classes] = sel.split('.');
+        if (tagPart && this.tagName !== tagPart.toUpperCase()) return false;
+        const myClasses = (this.className || '').split(/\s+/);
+        return classes.every(c => myClasses.includes(c));
+      }
+      return this.tagName === sel.toUpperCase();
+    }
+    matches(selectorGroup) {
+      return selectorGroup.split(',').some(s => {
+        const parts = s.trim().split(/\s+/).filter(p => p !== '>');
+        if (parts.length === 1) return this.matchesSimple(parts[0]);
+        if (!this.matchesSimple(parts[parts.length - 1])) return false;
+        let cur = this.parentElement;
+        for (let i = parts.length - 2; i >= 0; i--) {
+          while (cur && !cur.matchesSimple(parts[i])) cur = cur.parentElement;
+          if (!cur) return false;
+          cur = cur.parentElement;
+        }
+        return true;
+      });
+    }
+    closest(selectorGroup) {
+      let cur = this;
+      while (cur && cur.nodeType === 1) {
+        if (cur.matches(selectorGroup)) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    }
+    querySelectorAll(selectorGroup) {
+      const out = [];
+      const visit = (n) => {
+        for (const c of n.children) {
+          if (c.matches(selectorGroup)) out.push(c);
+          visit(c);
+        }
+      };
+      visit(this);
+      return out;
+    }
+    querySelector(selectorGroup) { return this.querySelectorAll(selectorGroup)[0] || null; }
+  }
+
+  const el = (tag, attrs = {}, ...kids) => {
+    const n = new FakeNode(1, tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === 'class') n.className = v;
+      else n.setAttribute(k, v);
+    }
+    for (const k of kids) n.appendChild(typeof k === 'string' ? new FakeNode(3, k) : k);
+    return n;
+  };
+
+  const html = el('html');
+  const head = el('head');
+  const body = el('body');
+  html.appendChild(head);
+  html.appendChild(body);
+
+  // 1. ARIA Question Card (Persian title + (?) svg + v/x controls with .sr-only Close)
+  const ariaTitleSpan = el('span', { class: 'text-sm font-medium' }, 'چیدمان نوار عنوان سوال چگونه باشد؟');
+  const ariaHeader = el('div', { class: 'flex items-center justify-between gap-2' },
+    el('div', { class: 'flex items-center gap-2 min-w-0' },
+      el('svg', {}),
+      ariaTitleSpan
+    ),
+    el('div', { class: 'flex items-center gap-1 ml-auto' },
+      el('button', { type: 'button' }, el('span', { class: 'sr-only' }, 'Collapse'), el('svg', {})),
+      el('button', { type: 'button' }, el('span', { class: 'sr-only' }, 'Close'), el('svg', {}))
+    )
+  );
+  const ariaOptFa = el('div', { role: 'radio' }, el('span', {}, '1'), el('span', {}, 'کل نوار هدر RTL شود'));
+  const ariaOptOther = el('div', { role: 'radio' }, el('span', {}, '2'), el('span', {}, 'Other (write your answer)'));
+  const ariaOptionsWrap = el('div', { role: 'radiogroup' }, ariaOptFa, ariaOptOther);
+  const ariaCard = el('div', { class: 'question-card border rounded-lg' },
+    ariaHeader,
+    ariaOptionsWrap,
+    el('div', { class: 'flex items-center justify-end gap-2' },
+      el('button', { type: 'button' }, 'Skip'),
+      el('button', { type: 'button' }, 'Submit ↵')
+    )
+  );
+
+  // 2. Non-ARIA Question Card (Persian title + clickable button header + English numbered options)
+  const nonAriaHeader = el('div', { class: 'flex items-center gap-2' },
+    el('button', { type: 'button', class: 'flex items-center gap-2 text-left flex-1' },
+      el('svg', {}),
+      el('span', {}, 'پس از رفع باگ، ظاهر دکمه چگونه باشد؟')
+    ),
+    el('button', { type: 'button', class: 'ml-auto' }, '×')
+  );
+  const nonAriaCard = el('div', { class: 'question-panel' },
+    nonAriaHeader,
+    el('div', { class: 'options-list' },
+      el('div', { class: 'opt-row' }, el('kbd', {}, '1'), el('span', {}, 'Keep dark track with white text')),
+      el('div', { class: 'opt-row' }, el('kbd', {}, '2'), el('span', {}, 'Use neutral muted background'))
+    ),
+    el('div', { class: 'footer-actions' },
+      el('button', { type: 'button' }, 'Skip'),
+      el('button', { type: 'button' }, 'Submit')
+    )
+  );
+
+  // 3. English-only Question Card
+  const enTitleSpan = el('span', {}, 'Which color palette should we use?');
+  const enHeader = el('div', { class: 'flex items-center gap-2' },
+    el('svg', {}),
+    enTitleSpan,
+    el('button', { type: 'button', class: 'ml-auto' }, '×')
+  );
+  const enCard = el('div', { class: 'question-card' },
+    enHeader,
+    el('div', { role: 'radiogroup' },
+      el('div', { role: 'radio' }, 'Option A'),
+      el('div', { role: 'radio' }, 'Option B')
+    )
+  );
+
+  // 4. Multi-question stacked card (Section 1 Persian + Section 2 English)
+  const multiHdrFa = el('div', { class: 'flex items-center gap-2' },
+    el('svg', {}),
+    el('span', {}, 'دامنه اصلاح چقدر باشد؟')
+  );
+  const multiHdrEn = el('div', { class: 'flex items-center gap-2' },
+    el('svg', {}),
+    el('span', {}, 'Select target runtime environment')
+  );
+  const multiCard = el('div', { class: 'multi-question-card' },
+    el('div', { class: 'q-section' },
+      multiHdrFa,
+      el('div', { role: 'radiogroup' }, el('div', { role: 'radio' }, 'فقط پنل سوالات'), el('div', { role: 'radio' }, 'کل صفحه'))
+    ),
+    el('div', { class: 'q-section' },
+      multiHdrEn,
+      el('div', { role: 'radiogroup' }, el('div', { role: 'radio' }, 'Hub'), el('div', { role: 'radio' }, 'IDE'))
+    ),
+    el('div', { class: 'q-footer' }, el('button', { type: 'button' }, 'Submit'))
+  );
+
+  // 5. Chrome / Sidebar isolation negative control (must NEVER get data-agy-fa-question-header)
+  const sidebarNav = el('nav', { class: 'sidebar-nav' },
+    el('div', { class: 'flex items-center gap-2' }, el('svg', {}), el('span', {}, 'فهرست گفتگوها')),
+    el('div', { role: 'listbox' }, el('div', { role: 'option' }, 'گفتگوی اول'), el('div', { role: 'option' }, 'گفتگوی دوم'))
+  );
+  const nonQuestionPanel = el('div', { class: 'plain-panel' },
+    el('div', { class: 'flex items-center gap-2' }, el('svg', {}), el('span', {}, 'دکمه‌های پنل تنظیمات')),
+    el('div', {}, el('button', { type: 'button' }, 'ذخیره'), el('button', { type: 'button' }, 'انصراف'))
+  );
+
+  body.appendChild(ariaCard);
+  body.appendChild(nonAriaCard);
+  body.appendChild(enCard);
+  body.appendChild(multiCard);
+  body.appendChild(sidebarNav);
+  body.appendChild(nonQuestionPanel);
+
+  const store = {};
+  let observerCb = null;
+  const sandbox = {
+    localStorage: {
+      getItem: k => (Object.hasOwn(store, k) ? store[k] : null),
+      setItem: (k, v) => { store[k] = String(v); }
+    },
+    document: {
+      readyState: 'complete',
+      documentElement: html,
+      head,
+      body,
+      createElement: t => new FakeNode(1, t),
+      createElementNS: (_ns, t) => new FakeNode(1, t),
+      createTextNode: t => new FakeNode(3, t),
+      getElementById: id => html.querySelector(`#${id}`),
+      querySelector: s => html.querySelector(s),
+      querySelectorAll: s => html.querySelectorAll(s),
+      addEventListener: () => {},
+      removeEventListener: () => {}
+    },
+    window: {
+      innerWidth: 1280,
+      getComputedStyle: () => ({ backgroundColor: 'rgb(19, 19, 19)' }),
+      addEventListener: () => {},
+      removeEventListener: () => {}
+    },
+    location: { protocol: 'https:', hostname: '127.0.0.1' },
+    MutationObserver: class {
+      constructor(cb) { observerCb = cb; }
+      observe() {}
+      disconnect() {}
+    },
+    requestAnimationFrame: fn => fn()
+  };
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+
+  const script = buildInjectionScript({ version: '3.1.0', css, js, hash: 'q-hash-1', prefs: DEFAULT_SETTINGS });
+  assert.equal(vm.runInContext(script, sandbox), 'injected');
+
+  // Verify ARIA card
+  assert.equal(ariaCard.getAttribute('data-agy-question-card'), '1');
+  assert.equal(ariaHeader.getAttribute('data-agy-fa-question-header'), '1');
+  assert.equal(ariaHeader.getAttribute('dir'), 'rtl');
+  assert.equal(ariaOptFa.getAttribute('data-agy-fa-row'), '1');
+  assert.equal(ariaOptOther.getAttribute('data-agy-fa-row'), null);
+
+  // Verify non-ARIA numbered card even with English options
+  assert.equal(nonAriaCard.getAttribute('data-agy-question-card'), '1');
+  assert.equal(nonAriaHeader.getAttribute('data-agy-fa-question-header'), '1');
+  assert.equal(nonAriaHeader.getAttribute('dir'), 'rtl');
+
+  // Verify English card stays LTR
+  assert.equal(enHeader.getAttribute('data-agy-fa-question-header'), null);
+  assert.equal(enHeader.getAttribute('dir'), null);
+
+  // Verify multi-question card (Persian section RTL, English section LTR)
+  assert.equal(multiHdrFa.getAttribute('data-agy-fa-question-header'), '1');
+  assert.equal(multiHdrFa.getAttribute('dir'), 'rtl');
+  assert.equal(multiHdrEn.getAttribute('data-agy-fa-question-header'), null);
+
+  // Verify chrome/non-question isolation
+  assert.equal(sidebarNav.querySelector('[data-agy-fa-question-header]'), null);
+  assert.equal(nonQuestionPanel.querySelector('[data-agy-fa-question-header]'), null);
+
+  // Verify live MutationObserver transitions (Persian -> English, English -> Persian)
+  ariaTitleSpan.textContent = 'Choose the output format';
+  observerCb([{ type: 'characterData', target: ariaTitleSpan.firstChild }]);
+  assert.equal(ariaHeader.getAttribute('data-agy-fa-question-header'), null);
+  assert.equal(ariaHeader.getAttribute('dir'), null);
+
+  enTitleSpan.textContent = 'کدام پالت رنگی انتخاب شود؟';
+  observerCb([{ type: 'characterData', target: enTitleSpan.firstChild }]);
+  assert.equal(enHeader.getAttribute('data-agy-fa-question-header'), '1');
+  assert.equal(enHeader.getAttribute('dir'), 'rtl');
+
+  // Verify collapsed card retains RTL header even when options unmount
+  ariaTitleSpan.textContent = 'سوال جمع‌شده فارسی؟';
+  observerCb([{ type: 'characterData', target: ariaTitleSpan.firstChild }]);
+  ariaCard.removeChild(ariaOptionsWrap);
+  sandbox.__agyPersianRtl.rescan();
+  assert.equal(ariaHeader.getAttribute('data-agy-fa-question-header'), '1');
+  assert.equal(ariaHeader.getAttribute('dir'), 'rtl');
+
+  // Verify smart vs auto mode on English-first mixed Persian title (ignoring .sr-only Close)
+  ariaTitleSpan.textContent = 'API را چطور تنظیم کنیم؟';
+  sandbox.__agyPersianRtl.rescan();
+  assert.equal(ariaHeader.getAttribute('data-agy-fa-question-header'), '1', 'smart mode must RTL English-first Persian question');
+
+  sandbox.__agyPersianRtl.applyPrefs({ mode: 'auto' });
+  assert.equal(ariaHeader.getAttribute('data-agy-fa-question-header'), null, 'auto mode must keep English-first title LTR');
+
+  // Re-test auto mode when title starts with Persian even with English .sr-only Close button
+  ariaTitleSpan.textContent = 'تنظیم کلید API چگونه باشد؟';
+  sandbox.__agyPersianRtl.rescan();
+  assert.equal(ariaHeader.getAttribute('data-agy-fa-question-header'), '1', 'auto mode must ignore .sr-only Close and RTL Persian-first title');
+
+  // Verify disabled & dispose strip all question-header attributes cleanly
+  sandbox.__agyPersianRtl.applyPrefs({ enabled: false });
+  assert.equal(html.querySelectorAll('[data-agy-fa-question-header]').length, 0);
+  assert.equal(html.querySelectorAll('[data-agy-question-card]').length, 0);
+
+  sandbox.__agyPersianRtl.applyPrefs({ enabled: true, mode: 'smart' });
+  assert.ok(html.querySelectorAll('[data-agy-fa-question-header]').length >= 2);
+  assert.equal(vm.runInContext(buildDisposeScript(), sandbox), 'disposed');
+  assert.equal(html.querySelectorAll('[data-agy-fa-question-header]').length, 0);
+  assert.equal(html.querySelectorAll('[data-agy-question-card]').length, 0);
 });
 
 test('sidecar HTTP server enforces auth token and serves Persian UI', async () => {
